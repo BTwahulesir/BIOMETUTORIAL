@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Biometutorial – MCQ Test</title>
+<style>
+  :root { --g1:#004d40; --g2:#00796b; --g3:#b6ebe2; --bg:#f4f9f9; --ok:#1b8a3a; --bad:#c62828; --skip:#9e9e9e; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; margin:0; background:var(--bg); color:#222; }
+  header { background:var(--g1); color:#fff; padding:.7rem 1rem; display:flex; align-items:center; gap:1rem; flex-wrap:wrap; }
+  header a { color:#f9e903; text-decoration:none; font-weight:bold; }
+  header h1 { font-size:1.15rem; margin:0; flex:1 1 auto; }
+  #timer { font-family:monospace; font-size:1.2rem; background:#00332b; padding:.3rem .7rem; border-radius:6px; }
+  #timer.low { background:var(--bad); }
+  main { max-width:960px; margin:1rem auto; padding:0 .8rem; }
+  .card { background:#fff; border-radius:10px; box-shadow:0 3px 10px rgba(0,0,0,.08); padding:1.2rem 1.4rem; margin-bottom:1rem; }
+  .muted { color:#666; font-size:.92rem; }
+  .btn { background:var(--g2); color:#fff; border:none; padding:.65rem 1.2rem; border-radius:6px; font-size:1rem; cursor:pointer; margin:.25rem .3rem .25rem 0; }
+  .btn:hover { background:var(--g1); }
+  .btn.alt { background:#e0f2f1; color:var(--g1); }
+  .btn.warn { background:#ef6c00; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .qhead { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; }
+  .qtext { font-size:1.1rem; line-height:1.5; margin:.8rem 0 1rem; font-weight:bold; }
+  .opt { display:block; width:100%; text-align:left; background:#f6fbfb; border:2px solid #d7ebe8; border-radius:8px; padding:.75rem 1rem; margin:.45rem 0; font-size:1rem; cursor:pointer; }
+  .opt:hover { border-color:var(--g2); }
+  .opt.sel { border-color:var(--g2); background:var(--g3); }
+  .opt.right { border-color:var(--ok); background:#dff5e3; }
+  .opt.wrong { border-color:var(--bad); background:#fde3e3; }
+  .opt b { display:inline-block; width:1.8rem; color:var(--g2); }
+  .nav { display:flex; justify-content:space-between; flex-wrap:wrap; margin-top:1rem; }
+  #palette { display:grid; grid-template-columns:repeat(auto-fill, minmax(38px,1fr)); gap:5px; }
+  #palette button { border:1px solid #ccc; background:#fff; border-radius:5px; padding:.4rem 0; cursor:pointer; font-size:.85rem; }
+  #palette .ans { background:var(--g2); color:#fff; border-color:var(--g2); }
+  #palette .mark { background:#7e57c2; color:#fff; border-color:#7e57c2; }
+  #palette .cur { outline:3px solid #f9a825; }
+  #palette .right { background:var(--ok); color:#fff; } #palette .wrong { background:var(--bad); color:#fff; }
+  .legend span { display:inline-block; margin-right:1rem; font-size:.85rem; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:middle; margin-right:4px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px,1fr)); gap:.7rem; margin:1rem 0; }
+  .stat { background:#f1f8f7; border-radius:8px; padding:.8rem; text-align:center; }
+  .stat .v { font-size:1.6rem; font-weight:bold; color:var(--g1); }
+  .review { border-left:5px solid var(--skip); padding:.6rem .9rem; margin:.7rem 0; background:#fafafa; border-radius:6px; }
+  .review.ok { border-color:var(--ok); } .review.no { border-color:var(--bad); }
+  .review .q { font-weight:bold; margin-bottom:.3rem; }
+  .fb { margin-top:.6rem; font-weight:bold; }
+  .fb.ok { color:var(--ok); } .fb.no { color:var(--bad); }
+  label.ch { display:inline-flex; align-items:center; gap:.3rem; margin-right:1rem; }
+  select, input[type=number] { padding:.4rem; font-size:1rem; border-radius:5px; border:1px solid #bbb; }
+  .err { color:var(--bad); font-weight:bold; }
+</style>
+</head>
+<body>
+<header>
+  <a href="Homepage.html">&larr; Biometutorial</a>
+  <h1 id="title">MCQ Test</h1>
+  <span id="timer" hidden>--:--</span>
+</header>
+<main id="app"><div class="card">Loading questions…</div></main>
+
+<script src="mcq/catalog.js"></script>
+<script>
+/* ---------- bank loader: each mcq/classXX/chYY.js calls BT_BANK(id, rows) ---------- */
+var BANKS = {};
+function BT_BANK(id, rows) { BANKS[id] = rows; }
+
+function loadScript(src) {
+  return new Promise(function (res, rej) {
+    var s = document.createElement("script");
+    s.src = src; s.onload = res; s.onerror = function () { rej(new Error("Could not load " + src)); };
+    document.head.appendChild(s);
+  });
+}
+function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+var NO_SHUFFLE = /(all of|none of|both|above|only [a-d]\b|\b[a-d] and [a-d]\b)/i;
+
+/* row = [question, optA, optB, optC, optD, correctIndex] -> {q, o[], a} with options shuffled */
+function makeQ(row, src) {
+  var opts = row.slice(1, 5).map(function (t, i) { return { t: t, c: i === row[5] }; });
+  if (!opts.some(function (o) { return NO_SHUFFLE.test(o.t); })) shuffle(opts);
+  var a = 0; opts.forEach(function (o, i) { if (o.c) a = i; });
+  return { q: row[0], o: opts.map(function (o) { return o.t; }), a: a, src: src };
+}
+
+/* ---------- read URL parameters ---------- */
+var P = new URLSearchParams(location.search);
+var cfg = { ch: P.get("ch"), unit: P.get("unit"), mock: P.get("mock"), mode: P.get("mode") || "", n: parseInt(P.get("n"), 10) || 0 };
+var app = document.getElementById("app");
+var S = null; // quiz state
+
+function setup() {
+  var ids, title, defN;
+  if (cfg.ch) {
+    var c = BT_CATALOG.chapter(cfg.ch);
+    if (!c) return fail("Unknown chapter: " + cfg.ch);
+    if (!c.ready) return fail("The 100-MCQ bank for this chapter is coming soon.");
+    ids = [c.id]; title = "Class " + c.cls + " · Ch " + c.n + ": " + c.title; defN = 100;
+  } else if (cfg.unit) {
+    var u = BT_CATALOG.unit(cfg.unit);
+    if (!u) return fail("Unknown repeater unit: " + cfg.unit);
+    ids = u.from.filter(function (id) { return BT_CATALOG.chapter(id).ready; });
+    if (!ids.length) return fail("Questions for this unit are coming soon.");
+    ids = ids; title = "NEET Repeater · " + u.title; defN = 100;
+  } else if (cfg.mock) {
+    ids = BT_CATALOG.readyIds; title = "NEET 2026 Full Biology Mock"; defN = 90;
+  } else {
+    return fail("No test selected. Please open a test from the Homepage.");
+  }
+  document.getElementById("title").textContent = title;
+  document.title = title + " – Biometutorial";
+  Promise.all(ids.map(function (id) { return loadScript(BT_CATALOG.chapter(id).file); }))
+    .then(function () { startScreen(ids, title, defN); })
+    .catch(function (e) { fail(e.message + " – check that the mcq folder was uploaded."); });
+}
+
+function fail(msg) { app.innerHTML = '<div class="card err">' + esc(msg) + '</div><p><a class="btn" href="Homepage.html">Back to Homepage</a></p>'; }
+
+function pickQuestions(ids, n) {
+  // Draw evenly (round-robin) from every chapter bank so each chapter is represented.
+  var pools = ids.map(function (id) { return shuffle((BANKS[id] || []).map(function (r) { return [r, id]; })); });
+  var out = [], k = 0, left = pools.reduce(function (s, p) { return s + p.length; }, 0);
+  n = Math.min(n, left);
+  while (out.length < n) { var p = pools[k % pools.length]; if (p.length) out.push(p.pop()); k++; }
+  return shuffle(out).map(function (x) { return makeQ(x[0], x[1]); });
+}
+
+function startScreen(ids, title, defN) {
+  var total = ids.reduce(function (s, id) { return s + (BANKS[id] || []).length; }, 0);
+  var n = Math.min(cfg.n || defN, total);
+  var best = localStorage.getItem("bt-best-" + location.search);
+  app.innerHTML =
+    '<div class="card"><h2 style="color:#00796b;margin-top:0">' + esc(title) + '</h2>' +
+    '<p class="muted">Question bank: <b>' + total + '</b> MCQs · NCERT rationalised syllabus · NEET (UG) ' + BT_CATALOG.year + ' pattern</p>' +
+    (best ? '<p>Your best score here: <b>' + esc(best) + '</b></p>' : '') +
+    '<p><label>Number of questions: <input type="number" id="nq" min="5" max="' + total + '" value="' + n + '"></label></p>' +
+    '<p><label class="ch"><input type="radio" name="md" value="practice"' + (cfg.mode !== "test" ? " checked" : "") + '> <b>Practice</b> – answer shown instantly, no timer</label><br>' +
+    '<label class="ch"><input type="radio" name="md" value="test"' + (cfg.mode === "test" ? " checked" : "") + '> <b>Timed Test</b> – NEET marking (+4 correct, −1 wrong, 0 unattempted), 1 min per question</label></p>' +
+    '<button class="btn" id="go">Start</button> <a class="btn alt" href="Homepage.html">Back</a></div>';
+  document.getElementById("go").onclick = function () {
+    var k = Math.max(1, Math.min(total, parseInt(document.getElementById("nq").value, 10) || n));
+    var mode = document.querySelector("input[name=md]:checked").value;
+    begin(pickQuestions(ids, k), mode, title);
+  };
+}
+
+function begin(qs, mode, title) {
+  S = { qs: qs, mode: mode, title: title, ans: qs.map(function () { return -1; }), mark: qs.map(function () { return false; }), i: 0, done: false, end: 0, tick: null };
+  if (mode === "test") {
+    S.end = Date.now() + qs.length * 60000;
+    var t = document.getElementById("timer"); t.hidden = false;
+    S.tick = setInterval(updTimer, 500); updTimer();
+    window.onbeforeunload = function () { return S && !S.done ? "Test in progress" : undefined; };
+  }
+  render();
+}
+
+function updTimer() {
+  var ms = Math.max(0, S.end - Date.now()), s = Math.floor(ms / 1000);
+  var t = document.getElementById("timer");
+  t.textContent = Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+  t.className = s < 120 ? "low" : "";
+  if (ms <= 0) { finish(true); }
+}
+
+function render() {
+  var q = S.qs[S.i], n = S.qs.length, test = S.mode === "test", chosen = S.ans[S.i];
+  var answered = S.ans.filter(function (a) { return a >= 0; }).length;
+  var h = '<div class="card"><div class="qhead"><b>Question ' + (S.i + 1) + ' of ' + n + '</b>' +
+    '<span class="muted">Attempted ' + answered + '/' + n + (test ? '' : ' · Correct ' + S.qs.filter(function (x, k) { return S.ans[k] === x.a; }).length) + '</span></div>' +
+    '<div class="qtext">' + esc(q.q) + '</div>';
+  q.o.forEach(function (o, k) {
+    var cls = "opt";
+    if (!test && chosen >= 0) { if (k === q.a) cls += " right"; else if (k === chosen) cls += " wrong"; }
+    else if (k === chosen) cls += " sel";
+    h += '<button class="' + cls + '" data-k="' + k + '"><b>(' + (k + 1) + ')</b>' + esc(o) + '</button>';
+  });
+  if (!test && chosen >= 0) h += '<div class="fb ' + (chosen === q.a ? 'ok">✔ Correct' : 'no">✘ Incorrect – correct answer: (' + (q.a + 1) + ') ' + esc(q.o[q.a])) + '</div>';
+  h += '<div class="nav"><div><button class="btn alt" id="prev"' + (S.i === 0 ? ' disabled' : '') + '>&larr; Previous</button>' +
+    '<button class="btn" id="next"' + (S.i === n - 1 ? ' disabled' : '') + '>Next &rarr;</button></div><div>';
+  if (test) h += '<button class="btn alt" id="clr">Clear</button><button class="btn alt" id="mk">' + (S.mark[S.i] ? 'Unmark' : 'Mark for review') + '</button>';
+  h += '<button class="btn warn" id="sub">Submit</button></div></div></div>';
+  h += '<div class="card"><div id="palette"></div><p class="legend muted"><span><i style="background:#00796b"></i>Answered</span>' +
+    (test ? '<span><i style="background:#7e57c2"></i>Marked</span>' : '<span><i style="background:#1b8a3a"></i>Correct</span><span><i style="background:#c62828"></i>Wrong</span>') +
+    '<span><i style="background:#fff;border:1px solid #ccc"></i>Not answered</span></p></div>';
+  app.innerHTML = h;
+
+  app.querySelectorAll(".opt").forEach(function (b) {
+    b.onclick = function () {
+      if (!test && S.ans[S.i] >= 0) return;          // practice: one attempt
+      S.ans[S.i] = +b.getAttribute("data-k"); render();
+    };
+  });
+  document.getElementById("prev").onclick = function () { S.i--; render(); };
+  document.getElementById("next").onclick = function () { S.i++; render(); };
+  document.getElementById("sub").onclick = function () {
+    var left = n - S.ans.filter(function (a) { return a >= 0; }).length;
+    if (confirm(left ? left + " question(s) not attempted. Submit anyway?" : "Submit the test?")) finish(false);
+  };
+  if (test) {
+    document.getElementById("clr").onclick = function () { S.ans[S.i] = -1; render(); };
+    document.getElementById("mk").onclick = function () { S.mark[S.i] = !S.mark[S.i]; render(); };
+  }
+  var pal = document.getElementById("palette");
+  S.qs.forEach(function (x, k) {
+    var b = document.createElement("button"); b.textContent = k + 1;
+    var c = [];
+    if (S.ans[k] >= 0) c.push(test ? "ans" : (S.ans[k] === x.a ? "right" : "wrong"));
+    if (S.mark[k]) c.push("mark");
+    if (k === S.i) c.push("cur");
+    b.className = c.join(" ");
+    b.onclick = function () { S.i = k; render(); };
+    pal.appendChild(b);
+  });
+}
+
+function finish(timeUp) {
+  if (S.done) return;
+  S.done = true; clearInterval(S.tick); window.onbeforeunload = null;
+  document.getElementById("timer").hidden = true;
+  var n = S.qs.length, c = 0, w = 0;
+  S.qs.forEach(function (q, k) { if (S.ans[k] < 0) return; if (S.ans[k] === q.a) c++; else w++; });
+  var u = n - c - w, score = c * 4 - w, max = n * 4, pct = Math.round(c / n * 100);
+  var key = "bt-best-" + location.search, prev = parseInt(localStorage.getItem(key), 10);
+  if (isNaN(prev) || score > prev) localStorage.setItem(key, score + " / " + max);
+  var h = '<div class="card">' + (timeUp ? '<p class="err">⏰ Time is up – test submitted automatically.</p>' : '') +
+    '<h2 style="color:#00796b;margin-top:0">Result – ' + esc(S.title) + '</h2>' +
+    '<div class="stats"><div class="stat"><div class="v">' + score + ' / ' + max + '</div>NEET score</div>' +
+    '<div class="stat"><div class="v" style="color:#1b8a3a">' + c + '</div>Correct</div>' +
+    '<div class="stat"><div class="v" style="color:#c62828">' + w + '</div>Wrong</div>' +
+    '<div class="stat"><div class="v" style="color:#757575">' + u + '</div>Not attempted</div>' +
+    '<div class="stat"><div class="v">' + pct + '%</div>Accuracy</div></div>' +
+    '<button class="btn" id="again">Retake (new shuffle)</button><a class="btn alt" href="Homepage.html">Homepage</a>' +
+    '<p><label class="ch"><input type="checkbox" id="onlyWrong"> Show only wrong / unattempted</label></p></div>' +
+    '<div class="card" id="rev"></div>';
+  app.innerHTML = h;
+  document.getElementById("again").onclick = function () { location.reload(); };
+  function drawReview() {
+    var only = document.getElementById("onlyWrong").checked, r = "<h3>Answer review</h3>";
+    S.qs.forEach(function (q, k) {
+      var a = S.ans[k], ok = a === q.a;
+      if (only && ok) return;
+      r += '<div class="review ' + (a < 0 ? '' : ok ? 'ok' : 'no') + '"><div class="q">Q' + (k + 1) + '. ' + esc(q.q) + '</div>' +
+        (a >= 0 && !ok ? '<div style="color:#c62828">Your answer: ' + esc(q.o[a]) + '</div>' : a < 0 ? '<div class="muted">Not attempted</div>' : '') +
+        '<div style="color:#1b8a3a">Correct answer: ' + esc(q.o[q.a]) + '</div></div>';
+    });
+    document.getElementById("rev").innerHTML = r;
+  }
+  document.getElementById("onlyWrong").onchange = drawReview;
+  drawReview();
+  window.scrollTo(0, 0);
+}
+
+setup();
+</script>
+</body>
+</html>
