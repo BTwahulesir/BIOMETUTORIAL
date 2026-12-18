@@ -67,7 +67,7 @@ var BT_CATALOG = (function () {
   ];
 
   /* Chapters whose 100-MCQ bank file exists. Add an id here after creating its mcq/classXX/chYY.js file. */
-  var READY = ["c11-01","c11-02","c11-03","c11-04","c11-05","c11-06","c11-07","c11-08","c11-09","c11-10"];
+  var READY = ["c11-01","c11-02","c11-03","c11-04","c11-05","c11-06","c11-07","c11-08","c11-09","c11-10","c12-01","c12-02","c12-03"];
 
   var all = class11.concat(class12);
   all.forEach(function (c) { c.ready = READY.indexOf(c.id) >= 0; });
