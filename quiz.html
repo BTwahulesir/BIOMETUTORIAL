@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>RW Educare – MCQ Test</title>
+<title>Biometutorial – MCQ Test</title>
 <style>
   :root { --g1:#004d40; --g2:#00796b; --g3:#b6ebe2; --bg:#f4f9f9; --ok:#1b8a3a; --bad:#c62828; --skip:#f9a825; --nv:#9e9e9e; --mk:#7e57c2; }
   * { box-sizing:border-box; }
@@ -63,7 +63,7 @@
 </head>
 <body>
 <header>
-  <a href="Homepage.html">&larr; RW Educare</a>
+  <a href="Homepage.html">&larr; Biometutorial</a>
   <h1 id="title">MCQ Test</h1>
   <span id="timer" hidden>--:--</span>
 </header>
@@ -127,7 +127,7 @@ function setup() {
     ids = BT_CATALOG.readyIds; title = "NEET 2026 Full Biology Mock"; defN = 90;
   } else return fail("No test selected. Please open a test from the Homepage.");
   document.getElementById("title").textContent = title;
-  document.title = title + " – RW Educare";
+  document.title = title + " – Biometutorial";
   Promise.all(ids.map(function (id) { return loadScript(BT_CATALOG.chapter(id).file); }))
     .then(function () { startScreen(ids, title, defN); })
     .catch(function (e) { fail(e.message + " – check that the mcq folder was uploaded."); });
