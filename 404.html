@@ -9,8 +9,10 @@
   var FILES = ["BT logo.html", "BT-1.html", "BT-Heading.html", "BT-photo and rest.html", "BT-photo.html", "Biometutorial.html", "Homepage.html", "index.html", "quiz.html", "tools/anatomy-atlas.html", "tools/mcq-to-word-converter.html", "tools/rw-pdf-editor.html"];
   var parts = location.pathname.split("/");
   var root = "/" + (parts[1] || "") + "/";
-  var isProject = /^rweducare$/i.test(parts[1] || "");
-  var base = isProject ? "/rweducare/" : "/";
+  // works under the new name (rweducare) and the old one (BIOMETUTORIAL)
+  var seg = parts[1] || "";
+  var isProject = /^(rweducare|biometutorial)$/i.test(seg);
+  var base = isProject ? (/^rweducare$/i.test(seg) ? "/rweducare/" : "/BIOMETUTORIAL/") : "/";
   var rest = decodeURIComponent((isProject ? parts.slice(2) : parts.slice(1)).join("/")).toLowerCase();
   var hit = null;
   for (var i = 0; i < FILES.length; i++) {
