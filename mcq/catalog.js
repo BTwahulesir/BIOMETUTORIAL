@@ -1,4 +1,4 @@
-/* Biometutorial – course catalogue (NCERT rationalised syllabus / NEET (UG) 2026)
+/* RW Educare – course catalogue (NCERT rationalised syllabus / NEET (UG) 2026)
  * Single source of truth used by Homepage.html and quiz.html.
  * To add a link: put {t:"Title", u:"https://..."} in notes / videos / tests of a chapter.
  */
