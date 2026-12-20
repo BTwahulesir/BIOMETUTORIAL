@@ -91,7 +91,10 @@ var TYPE_NAME = { mcq: "Simple MCQ", st2: "Two statements", st3: "Multi-statemen
 function makeQ(row, src) {
   var meta = row[6] || {};
   var opts = row.slice(1, 5).map(function (t, i) { return { t: t, c: i === row[5] }; });
-  if (!meta.fix && !opts.some(function (o) { return NO_SHUFFLE.test(o.t); })) shuffle(opts);
+  // match / multi-statement option codes are independent of position, so always shuffle them;
+  // two-statement options keep the standard NEET order.
+  var mix = meta.t === "match" || meta.t === "st3" ? true : !meta.fix && !opts.some(function (o) { return NO_SHUFFLE.test(o.t); });
+  if (mix) shuffle(opts);
   var a = 0; opts.forEach(function (o, i) { if (o.c) a = i; });
   return { q: row[0], o: opts.map(function (o) { return o.t; }), a: a, meta: meta, type: meta.t || "mcq", src: src };
 }
