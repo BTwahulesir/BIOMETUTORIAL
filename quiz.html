@@ -84,7 +84,8 @@ function loadScript(src) {
 }
 function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-var NO_SHUFFLE = /(all of|none of|both|above|only [a-d]\b|\b[a-d] and [a-d]\b)/i;
+// options that refer to other options ("Both…", "None of the above") go last; the rest are shuffled
+var PINNED = /^(all|none) of\b|\b(all|none|any) of the above\b|^both\b|^neither\b|^(only )?\(?[1-4a-d]\)? (and|&) \(?[1-4a-d]\)?\b/i;
 var TYPE_NAME = { mcq: "Simple MCQ", st2: "Two statements", st3: "Multi-statement", match: "Match the pairs", app: "Application based", img: "Diagram based" };
 
 /* row = [question, optA..optD, correctIndex, meta?] -> {q, o[], a, meta, src, type} */
@@ -93,8 +94,11 @@ function makeQ(row, src) {
   var opts = row.slice(1, 5).map(function (t, i) { return { t: t, c: i === row[5] }; });
   // match / multi-statement option codes are independent of position, so always shuffle them;
   // two-statement options keep the standard NEET order.
-  var mix = meta.t === "match" || meta.t === "st3" ? true : !meta.fix && !opts.some(function (o) { return NO_SHUFFLE.test(o.t); });
-  if (mix) shuffle(opts);
+  if (meta.t === "match" || meta.t === "st3") shuffle(opts);
+  else if (!meta.fix) {
+    var pin = opts.filter(function (o) { return PINNED.test(o.t); });
+    opts = shuffle(opts.filter(function (o) { return !PINNED.test(o.t); })).concat(pin);
+  }
   var a = 0; opts.forEach(function (o, i) { if (o.c) a = i; });
   return { q: row[0], o: opts.map(function (o) { return o.t; }), a: a, meta: meta, type: meta.t || "mcq", src: src };
 }
