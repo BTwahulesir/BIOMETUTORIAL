@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IPD to Word MCQ Converter</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.4/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.min.js"></script>
+<style>
+body{background:#f3f4f6}
+.ce{min-height:1.9em;border:1px solid #d1d5db;border-radius:6px;padding:4px 8px;background:#fff;font-family:"Bookman Old Style",Georgia,serif;font-size:14px;line-height:1.55;white-space:normal}
+.ce:focus{outline:2px solid #3b82f6;outline-offset:0}
+.ce m,.m-chip{font-family:Consolas,monospace;background:#eef2ff;color:#3730a3;padding:0 3px;border-radius:3px}
+table.qt{border-collapse:collapse;margin:4px 0}
+table.qt td{border:1px solid #9ca3af;padding:2px 6px;min-width:40px;font-family:"Bookman Old Style",Georgia,serif;font-size:13px}
+table.qt tr.hd td{background:#f3f4f6;font-weight:bold}
+.tb button{border:1px solid #d1d5db;background:#fff;border-radius:5px;padding:2px 9px;font-size:13px;min-width:32px}
+.tb button:hover{background:#eff6ff}
+.chip{font-size:11px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e}
+#cropM canvas{cursor:crosshair;max-width:100%}
+.eng input:checked+div{border-color:#2563eb;background:#eff6ff}
+</style>
+</head>
+<body class="text-gray-900">
+<div class="max-w-5xl mx-auto p-4 space-y-4">
+  <div>
+    <h1 class="text-2xl font-bold">IPD to Word MCQ Converter</h1>
+    <p class="text-sm text-gray-600 mt-1">Upload photos, scans or PDFs of an MCQ paper. You get a Word file that keeps the printed styling: <b>bold</b>, <i>italic</i>, <u>underline</u>, sub/superscripts (H<sub>2</sub>O, mm<sup>−3</sup>), Greek symbols, real Word equations, tables, cropped figures, section headings, and multi-column page order.</p>
+  </div>
+
+  <!-- 1. engine -->
+  <div class="bg-white rounded-xl shadow p-4 space-y-3">
+    <h2 class="font-semibold">1. Recognition engine</h2>
+    <div class="grid sm:grid-cols-2 gap-3 eng">
+      <label class="block cursor-pointer"><input type="radio" name="eng" value="ai" class="hidden" checked>
+        <div class="border-2 rounded-lg p-3 h-full"><div class="font-semibold">AI vision (Claude) — best fidelity</div>
+        <div class="text-xs text-gray-600 mt-1">Reads every style, sub/superscript, equation, table and figure position. Needs your Anthropic API key, and each page is billed to it. Pages go straight from this page to api.anthropic.com.</div></div></label>
+      <label class="block cursor-pointer"><input type="radio" name="eng" value="ocr" class="hidden">
+        <div class="border-2 rounded-lg p-3 h-full"><div class="font-semibold">Offline OCR — free</div>
+        <div class="text-xs text-gray-600 mt-1">Runs in your browser (Tesseract). Bold, italic, underline and sub/superscripts are detected from the print. Complex maths and tables are inserted as images that you can switch to text.</div></div></label>
+    </div>
+    <div id="aiSet" class="grid sm:grid-cols-3 gap-3 text-sm">
+      <label class="sm:col-span-2">API key<input id="key" type="password" autocomplete="off" placeholder="sk-ant-..." class="w-full border rounded p-1.5 mt-0.5"></label>
+      <label>Model<select id="model" class="w-full border rounded p-1.5 mt-0.5">
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (recommended)</option>
+        <option value="claude-opus-5-5">Claude Opus 5.5 (most accurate)</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option></select></label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="remember"> Remember key in this browser</label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="hiDet" checked> High detail (send each page as 2 halves)</label>
+      <label class="flex items-center gap-1">Parallel pages <input id="par" type="number" min="1" max="6" value="3" class="w-14 border rounded p-1"></label>
+    </div>
+    <div id="ocrSet" class="hidden flex gap-3 flex-wrap items-center text-sm">
+      <label>OCR language <select id="lang" class="border rounded p-1"><option value="eng" selected>English</option><option value="eng+hin">Eng+Hindi</option><option value="eng+mar">Eng+Marathi</option><option value="eng+hin+mar">Eng+Hindi+Marathi</option></select></label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="detStyle" checked> Detect bold / italic / underline</label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="reocr" checked> Re-read unclear lines &amp; table cells (slower, more accurate)</label>
+    </div>
+  </div>
+
+  <!-- 2. upload -->
+  <div class="bg-white rounded-xl shadow p-4 space-y-3">
+    <h2 class="font-semibold">2. Upload &amp; convert</h2>
+    <input id="f" type="file" accept="image/*,.pdf" multiple class="block w-full text-sm border rounded p-2">
+    <div class="flex gap-3 flex-wrap items-center text-sm">
+      <label>Pages <input id="range" placeholder="all  (e.g. 1-5, 8)" class="border rounded p-1 w-40"></label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="dropHF" checked> Remove running headers / page numbers</label>
+      <button id="go" class="bg-blue-600 text-white px-4 py-2 rounded font-medium">Convert</button>
+      <button id="stop" class="hidden border px-3 py-2 rounded">Stop</button>
+    </div>
+    <textarea id="akey" rows="2" class="w-full border rounded p-2 text-sm" placeholder="Optional answer key, e.g.  14-c, 15-a, 16-d  (an 'Answer Key' section in the files is also read automatically)"></textarea>
+    <div class="h-1.5 bg-gray-200 rounded"><div id="bar" class="h-1.5 bg-blue-600 rounded" style="width:0"></div></div>
+    <div id="st" class="text-sm text-gray-600"></div>
+  </div>
+
+  <!-- 3. review -->
+  <div id="tb" class="hidden sticky top-0 z-10 bg-white/95 backdrop-blur rounded-xl shadow p-2 flex flex-wrap gap-1 items-center tb">
+    <span class="text-xs text-gray-500 mr-1">Format selected text:</span>
+    <button data-c="bold"><b>B</b></button><button data-c="italic"><i>I</i></button><button data-c="underline"><u>U</u></button>
+    <button data-c="superscript">x²</button><button data-c="subscript">x₂</button>
+    <button data-c="math" title="Mark selection as an equation (LaTeX, e.g. \frac{1}{2}mv^{2})">∑ eq</button>
+    <button data-c="removeFormat">clear</button>
+    <span class="mx-1 text-gray-300">|</span>
+    <span class="text-xs text-gray-500">Insert:</span>
+    <span id="syms" class="flex flex-wrap gap-1"></span>
+  </div>
+  <div id="out" class="space-y-3"></div>
+
+  <!-- 4. export -->
+  <div id="dl" class="hidden bg-white rounded-xl shadow p-4 space-y-3">
+    <h2 class="font-semibold">3. Word layout</h2>
+    <div class="grid sm:grid-cols-3 gap-3 text-sm">
+      <label>Font<select id="font" class="w-full border rounded p-1.5 mt-0.5"><option>Bookman Old Style</option><option>Times New Roman</option><option>Cambria</option><option>Calibri</option><option>Arial</option></select></label>
+      <label>Size (pt)<input id="fsz" type="number" min="7" max="16" step="0.5" value="10" class="w-full border rounded p-1.5 mt-0.5"></label>
+      <label>Page columns<select id="cols" class="w-full border rounded p-1.5 mt-0.5"><option value="1">1 column</option><option value="2" selected>2 columns</option></select></label>
+      <label>Option labels<select id="lbl" class="w-full border rounded p-1.5 mt-0.5"><option value="asis">As printed</option><option value="(A)">(A) (B) (C) (D)</option><option value="(a)">(a) (b) (c) (d)</option><option value="(1)">(1) (2) (3) (4)</option><option value="A)">A) B) C) D)</option></select></label>
+      <label>Correct answer<select id="ansMode" class="w-full border rounded p-1.5 mt-0.5"><option value="both">Bold the option + answer key at end</option><option value="bold">Bold the option only</option><option value="key">Answer key at end only</option><option value="none">Don't mark</option></select></label>
+      <label>Option layout<select id="optLay" class="w-full border rounded p-1.5 mt-0.5"><option value="auto">Like the source (fit to width)</option><option value="1">One per line</option><option value="2">Two per line</option></select></label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="ren"> Renumber 1, 2, 3…</label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="keepTxt" checked> Keep headings &amp; directions</label>
+      <label class="flex items-center gap-1"><input type="checkbox" id="sep" checked> Line between columns</label>
+    </div>
+    <button id="exp" class="bg-purple-600 text-white px-4 py-2 rounded font-medium">Download Word (.docx)</button>
+  </div>
+</div>
+
+<!-- crop modal -->
+<div id="cropM" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl p-3 max-w-5xl w-full max-h-full overflow-auto">
+    <div class="flex items-center gap-2 mb-2 text-sm"><b>Drag a box around the figure</b>
+      <button id="cropPrev" class="border rounded px-2">◀ page</button><button id="cropNext" class="border rounded px-2">page ▶</button>
+      <span id="cropPg" class="text-gray-500"></span>
+      <button id="cropOk" class="ml-auto bg-blue-600 text-white rounded px-3 py-1">Use this area</button><button id="cropX" class="border rounded px-3 py-1">Cancel</button></div>
+    <canvas id="cropC"></canvas>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   basics
+   ===================================================================== */
+pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const $=i=>document.getElementById(i);
+const st=(m,p)=>{$('st').textContent=m;if(p!=null)$('bar').style.width=(Math.max(0,Math.min(1,p))*100).toFixed(1)+'%';};
+const mk=(w,h)=>Object.assign(document.createElement('canvas'),{width:Math.max(1,Math.round(w)),height:Math.max(1,Math.round(h))});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const med=a=>{if(!a.length)return 0;const b=[...a].sort((x,y)=>x-y);return b[b.length>>1];};
+const pct=(a,p)=>{if(!a.length)return 0;const b=[...a].sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.floor(b.length*p))];};
+const plain=h=>{const d=document.createElement('div');d.innerHTML=h||'';return d.textContent.replace(/\s+/g,' ').trim();};
+const LS={get(k,d){try{const v=localStorage.getItem('ipd2_'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem('ipd2_'+k,JSON.stringify(v));}catch(e){}}};
+let ITEMS=[],PAGES=[],STOP=false;
+
+/* settings persistence */
+const SETS=['model','hiDet','par','lang','detStyle','reocr','dropHF','font','fsz','cols','lbl','ansMode','optLay','ren','keepTxt','sep','remember'];
+function loadSettings(){
+  for(const k of SETS){const el=$(k),v=LS.get(k,null);if(v==null)continue;if(el.type==='checkbox')el.checked=v;else el.value=v;}
+  const e=LS.get('eng','ai');document.querySelector(`input[name=eng][value=${e}]`).checked=true;
+  if($('remember').checked)$('key').value=LS.get('key','');
+  engUI();
+}
+function saveSettings(){
+  for(const k of SETS){const el=$(k);LS.set(k,el.type==='checkbox'?el.checked:el.value);}
+  LS.set('eng',engine());LS.set('key',$('remember').checked?$('key').value:'');
+}
+const engine=()=>document.querySelector('input[name=eng]:checked').value;
+function engUI(){const ai=engine()==='ai';$('aiSet').classList.toggle('hidden',!ai);$('ocrSet').classList.toggle('hidden',ai);}
+document.querySelectorAll('input[name=eng]').forEach(r=>r.onchange=()=>{engUI();saveSettings();});
+document.addEventListener('change',e=>{if(e.target.id&&SETS.concat(['key']).includes(e.target.id))saveSettings();});
+
+/* =====================================================================
+   page loading  (each page kept as a JPEG blob; canvases decoded on demand)
+   ===================================================================== */
+function parseRange(s){
+  s=(s||'').trim();if(!s)return null;const set=new Set();
+  for(const part of s.split(/[,;]/)){const m=part.trim().match(/^(\d+)\s*(?:-\s*(\d+))?$/);if(!m)continue;const a=+m[1],b=m[2]?+m[2]:a;for(let i=a;i<=b&&i<a+5000;i++)set.add(i);}
+  return set.size?set:null;
+}
+async function* pageStream(files,range){
+  let g=0;
+  for(const f of files){
+    if(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name)){
+      const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+      for(let p=1;p<=pdf.numPages;p++){
+        g++;if(range&&!range.has(g))continue;
+        const pg=await pdf.getPage(p),v1=pg.getViewport({scale:1}),s=Math.min(4,2000/v1.width,2800/v1.height),vp=pg.getViewport({scale:s}),c=mk(vp.width,vp.height),x=c.getContext('2d');
+        x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+        await pg.render({canvasContext:x,viewport:vp}).promise;
+        const tc=await pg.getTextContent();let invisible=false,fonts={};
+        try{const ops=await pg.getOperatorList();for(let i=0;i<ops.fnArray.length;i++)if(ops.fnArray[i]===pdfjsLib.OPS.setTextRenderingMode&&ops.argsArray[i][0]===3){invisible=true;break;}}catch(e){}
+        for(const it of tc.items){if(it.fontName&&!(it.fontName in fonts)){let n=it.fontName;try{if(pg.commonObjs.has(it.fontName))n=pg.commonObjs.get(it.fontName).name||n;}catch(e){}fonts[it.fontName]=n+' '+((tc.styles[it.fontName]||{}).fontFamily||'');}}
+        const nText=tc.items.filter(t=>t.str.trim()).length;
+        const rer=(pn=>async()=>{const q=await pdf.getPage(pn),v=q.getViewport({scale:s}),cc=mk(v.width,v.height),xx=cc.getContext('2d');xx.fillStyle='#fff';xx.fillRect(0,0,cc.width,cc.height);await q.render({canvasContext:xx,viewport:v}).promise;return cc;})(p);
+        yield{name:f.name,no:g,c,W:c.width,H:c.height,dpi:s*72,kind:nText>8&&!invisible?'digital':'scan',tc,vp,fonts,rerender:rer};
+      }
+    }else if(/^image\//.test(f.type)||/\.(jpe?g|png|webp|bmp|gif)$/i.test(f.name)){
+      g++;if(range&&!range.has(g))continue;
+      const b=await createImageBitmap(f,{imageOrientation:'from-image'}),s=Math.min(3,2000/b.width,2800/b.height),c=mk(b.width*s,b.height*s),x=c.getContext('2d');
+      x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(b,0,0,c.width,c.height);
+      const rer=async()=>{const b2=await createImageBitmap(f,{imageOrientation:'from-image'}),cc=mk(b2.width*s,b2.height*s),xx=cc.getContext('2d');xx.fillStyle='#fff';xx.fillRect(0,0,cc.width,cc.height);xx.drawImage(b2,0,0,cc.width,cc.height);b2.close&&b2.close();return cc;};
+      b.close&&b.close();
+      yield{name:f.name,no:g,c,W:c.width,H:c.height,dpi:c.width/7.3,kind:'image',rerender:rer};
+    }
+  }
+}
+const toBlob=(c,t='image/jpeg',q=.92)=>new Promise(r=>c.toBlob(r,t,q));
+const CC=new Map();
+async function pageCanvas(pg){
+  if(pg.c)return pg.c;
+  if(CC.has(pg)){const c=CC.get(pg);CC.delete(pg);CC.set(pg,c);return c;}
+  let c=null;
+  try{if(pg.blob&&pg.blob.size>100){const b=await createImageBitmap(pg.blob);c=mk(b.width,b.height);c.getContext('2d').drawImage(b,0,0);b.close&&b.close();}}catch(e){c=null;}
+  if(!c&&pg.rerender){try{c=await pg.rerender();if(pg.skew)c=rotateC(c,pg.skew);}catch(e){c=null;}}
+  if(!c)c=mk(pg.W,pg.H);
+  CC.set(pg,c);while(CC.size>3)CC.delete(CC.keys().next().value);return c;
+}
+/* crop a box (page pixels) and optionally trim white margins */
+async function cropBox(pg,bx,trim=true){try{return await cropBox0(pg,bx,trim);}catch(e){console.warn('crop failed',e);return null;}}
+async function cropBox0(pg,bx,trim){
+  const c0=await pageCanvas(pg);let[x0,y0,x1,y1]=bx.map(v=>Math.round(v));
+  x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(pg.W,x1);y1=Math.min(pg.H,y1);
+  if(x1-x0<4||y1-y0<4)return null;
+  let c=mk(x1-x0,y1-y0);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(c0,x0,y0,c.width,c.height,0,0,c.width,c.height);
+  if(trim)c=trimWhite(c,6);
+  c.dpi=pg.dpi;return c;
+}
+function trimWhite(c,pad){
+  const W=c.width,H=c.height,d=c.getContext('2d').getImageData(0,0,W,H).data;let a=W,b=H,e=-1,f=-1;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4;if(d[i]*.3+d[i+1]*.59+d[i+2]*.11<185){if(x<a)a=x;if(x>e)e=x;if(y<b)b=y;if(y>f)f=y;}}
+  if(e<0)return c;a=Math.max(0,a-pad);b=Math.max(0,b-pad);e=Math.min(W-1,e+pad);f=Math.min(H-1,f+pad);
+  const o=mk(e-a+1,f-b+1);o.getContext('2d').drawImage(c,a,b,o.width,o.height,0,0,o.width,o.height);o.dpi=c.dpi;return o;
+}
+function stackC(cs){
+  cs=cs.filter(Boolean);if(!cs.length)return null;if(cs.length===1)return cs[0];
+  const c=mk(Math.max(...cs.map(a=>a.width)),cs.reduce((s,a)=>s+a.height,0)),x=c.getContext('2d');let y=0;
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);cs.forEach(a=>{x.drawImage(a,0,y);y+=a.height;});c.dpi=cs[0].dpi;return c;
+}
+
+/* =====================================================================
+   image analysis: shadow-free gray, columns, bands
+   ===================================================================== */
+function normGray(c){
+  const W=c.width,H=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,B=40,bw=Math.ceil(W/B),bh=Math.ceil(H/B);
+  const g=new Uint8Array(W*H),bm=new Float32Array(bw*bh);
+  for(let j=0,i=0;j<W*H;j++,i+=4){const v=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000|0;g[j]=v;const b=((j/W|0)/B|0)*bw+((j%W)/B|0);if(v>bm[b])bm[b]=v;}
+  const bm2=new Float32Array(bw*bh);  /* dilate: paper brightness = max of 3x3 blocks (keeps dark figures dark) */
+  for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){let m=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&xx>=0&&yy<bh&&xx<bw&&bm[yy*bw+xx]>m)m=bm[yy*bw+xx];}bm2[y*bw+x]=Math.max(m*.96,70);}
+  for(let j=0;j<W*H;j++){const b=((j/W|0)/B|0)*bw+((j%W)/B|0);g[j]=Math.min(255,g[j]*255/bm2[b]);}
+  return g;
+}
+function grayCanvas(N,W,H){
+  const c=mk(W,H),x=c.getContext('2d'),im=x.createImageData(W,H),d=im.data;
+  for(let j=0,i=0;j<W*H;j++,i+=4){const v=N[j]<70?0:N[j]>215?255:(N[j]-70)*255/145;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
+  x.putImageData(im,0,0);return c;
+}
+const INK=140;
+/* ---------- answer-key grids: ruled tables of "n. | (x)" cells ---------- */
+function inner(t){const w=t.width,o=mk(Math.max(1,w*.5),t.height);o.getContext('2d').drawImage(t,w*.25,0,w*.5,t.height,0,0,o.width,t.height);return trimWhite(o,0);}
+function feat(c){const S=12,o=mk(S,S),x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,S,S);x.drawImage(c,0,0,S,S);const d=x.getImageData(0,0,S,S).data,f=new Float32Array(S*S);for(let i=0;i<S*S;i++)f[i]=(255-d[i*4])/255;return f;}
+async function readKeyGrids(N,M,W,H,worker,lines,cont){
+  /* key area = below an "Answer Key" heading (or the whole page when the key continues from the previous page), split at "Section X" headings */
+  const kh=lines.find(l=>/answer\s*key|^\W*answers\W*$/i.test(l.text));
+  if(!kh&&!cont)return[];
+  const top=kh?kh.y1+4:0,secs=lines.filter(l=>l.y0>=top-4&&/^\W*Section\s*[-–:]?\s*[A-H]\b/i.test(l.text)).sort((a,b)=>a.y0-b.y0);
+  const lx=lines.filter(l=>l.y0>=top),cx0=lx.length?Math.min(...lx.map(l=>l.x0)):0,cx1=lx.length?Math.max(...lx.map(l=>l.x1)):W;
+  const cuts=[top,...secs.map(l=>l.y0),H],grids=[];
+  const hb=l=>{const t=l.ts.find(t=>/section/i.test(t.t))||l.ts[0];return Math.min(l.y1,t.y1+(t.y1-t.y0)*.35)+4;};
+  for(let i=0;i<cuts.length-1;i++){const y0=i?hb(secs[i-1]):cuts[0],y1=cuts[i+1]-4;if(y1-y0>H*.015)grids.push({y0:Math.round(y0),y1:Math.round(y1),x0:Math.round(cx0),x1:Math.round(cx1),sec:i?secs[i-1].text.match(/Section\s*[-–:]?\s*([A-H])/i)[1].toUpperCase():''});}
+  const out=[],gc=grayCanvas(M,W,H);
+  for(const G of grids){
+    const xs=[Math.round(G.x0),Math.round(G.x1)];
+    /* text rows: dark, vertically thick ink only (faint dashed row separators are ignored) */
+    const thick=(x,y)=>y>2&&y<H-3&&M[y*W+x]<105&&M[(y-2)*W+x]<120&&M[(y+2)*W+x]<120;
+    let rows=[];{let st=-1;const lim=Math.max(4,(xs[1]-xs[0])*.004);
+    
+    for(let y=G.y0;y<=G.y1+1;y++){let n=0;if(y<=G.y1)for(let x=xs[0];x<xs[xs.length-1];x++)if(thick(x,y))n++;if(n>lim&&st<0)st=y;else if(n<=lim&&st>=0){if(y-st>H*.005)rows.push([st,y]);st=-1;}}}
+    if(!rows.length)continue;
+    /* split bands that swallowed several text rows: cut at the faintest line while the band is taller than one row */
+    {const tokH=med(lines.filter(l=>l.y0>=G.y0-4&&l.y1<=G.y1+4).flatMap(l=>l.ts.map(t=>t.y1-t.y0)))||med(rows.map(r=>r[1]-r[0]));
+     const dprof=y=>{let n=0;for(let x=xs[0];x<xs[1];x++)if(thick(x,y))n++;return n;};
+     const cut=([a,b])=>{if(b-a<tokH*1.9)return[[a,b]];let my=-1,mv=1e9,sum=0;for(let y=a;y<b;y++)sum+=dprof(y);for(let y=a+Math.round(tokH*.7);y<b-tokH*.7;y++){const v=dprof(y);if(v<mv){mv=v;my=y;}}if(my<0||mv>sum/(b-a)*.2)return[[a,b]];return[...cut([a,my]),...cut([my+1,b])];};
+     rows=rows.flatMap(cut).filter(([a,b])=>b-a>tokH*.45).map(([a,b])=>[Math.max(G.y0,a-3),Math.min(G.y1,b+3)]);}
+    /* cells from the ink of each text row (rules may be faint or broken): segments alternate "n." and "(x)" */
+    const X0=Math.round(Math.max(0,xs[0]-W*.02)),X1=Math.round(Math.min(W,xs[1]+W*.03));
+    const cellC=(a,b,ya,yb)=>{const h=yb-ya+8,cv=mk(b-a,h);cv.getContext('2d').drawImage(gc,a,ya-4,b-a,h,0,0,b-a,h);return trimWhite(cv,0);};
+    const pad=(c,sc)=>{const p=Math.round(c.height*.6)+4,o=mk((c.width+2*p)*sc,(c.height+2*p)*sc),x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.drawImage(c,p*sc,p*sc,c.width*sc,c.height*sc);return o;};
+    let rowSegs=rows.map(([ya,yb])=>{const prof=new Uint16Array(X1-X0);for(let y=ya;y<yb;y++)for(let x=X0;x<X1;x++)if(M[y*W+x]<INK)prof[x-X0]++;
+      const sg=[];let st=-1,gap=0;const G0=Math.max(10,W*.006);for(let x=0;x<=prof.length;x++){const on=x<prof.length&&prof[x]>0;if(on){if(st<0)st=x;gap=0;}else if(st>=0&&++gap>G0){sg.push([X0+st,X0+x-gap+1]);st=-1;gap=0;}}
+      return sg.filter(([a,b])=>b-a>=5);});
+    /* answer cells are "(x)": the brackets make them taller than the plain "n." number cells */
+    const segH=(a,b,ya,yb)=>{let t=1e9,bt=-1;for(let y=ya;y<yb;y++)for(let x=a;x<b;x++)if(M[y*W+x]<INK){if(y<t)t=y;if(y>bt)bt=y;}return bt<0?0:bt-t+1;};
+    /* drop stray fragments (rule pieces, specks), then use the strict number/answer alternation; the taller cells decide the phase */
+    rows.forEach(([ya,yb],ri)=>{const sg=rowSegs[ri],hs=sg.map(([a,b])=>segH(a,b,ya,yb)),ws=sg.map(([a,b])=>b-a),mw=med(ws),mh=med(hs);let f=sg.filter((_,k)=>ws[k]>=mw*.4&&hs[k]>=mh*.6);
+      /* an odd count in a full row means one stray piece: drop the smallest */
+      if(f.length%2&&f.length>=9){const tgt=med(rowSegs.map(r=>r.length));if(f.length===tgt+1){
+        /* remove the piece whose removal makes the tall/short (answer/number) alternation most consistent */
+        const hh=f.map(([a,b])=>segH(a,b,ya,yb)),dh=pct(hh,.25)||1,tall=hh.map(h=>h>dh*1.12);let bk=0,bs=-1;
+        for(let k=0;k<f.length;k++){const t=tall.filter((_,i)=>i!==k);const sc=Math.max(...[0,1].map(ph=>t.reduce((s,v,i)=>s+((i%2===ph)===v?1:0),0)));if(sc>bs){bs=sc;bk=k;}}
+        f.splice(bk,1);}}
+      rowSegs[ri]=f;});
+    let isAns=rows.map(([ya,yb],ri)=>{const hs=rowSegs[ri].map(([a,b])=>segH(a,b,ya,yb)),dh=pct(hs.filter(h=>h>0),.25)||1,tall=hs.map(h=>h>dh*1.12);
+      const sc=ph=>tall.reduce((s,t,k)=>s+((k%2===ph)===t?1:0),0);const ph=sc(1)>=sc(0)?1:0;return tall.map((_,k)=>k%2===ph);});
+    {const keep=rows.map((_,ri)=>rowSegs[ri].length>=4);rows=rows.filter((_,ri)=>keep[ri]);const rs=rowSegs.filter((_,ri)=>keep[ri]),ia=isAns.filter((_,ri)=>keep[ri]);rowSegs.length=0;rowSegs.push(...rs);isAns.length=0;isAns.push(...ia);}
+    if(!rows.length||isAns[0].filter(Boolean).length<2)continue;
+    /* tables of different sections are stacked: split where the row spacing jumps */
+    const pitch=med(rows.slice(1).map((r,i)=>r[0]-rows[i][0]))||H*.03;
+    const groups=[[0]];for(let ri=1;ri<rows.length;ri++){if(rows[ri][0]-rows[ri-1][0]>pitch*1.7)groups.push([]);groups[groups.length-1].push(ri);}
+    for(const grp of groups){
+    const cnts=grp.map(ri=>isAns[ri].filter(Boolean).length),per=grp.length>2?Math.max(...cnts.filter(c=>c===med(cnts)),med(cnts)):Math.max(...cnts);if(per<2)continue;
+    const rec=[];
+    for(const ri of grp){const[ya,yb]=rows[ri],sg=rowSegs[ri];let ci=0;for(let k=0;k<sg.length;k++){if(!isAns[ri][k])continue;const c=cellC(sg[k][0],sg[k][1],ya,yb);if(c.width<3||c.height<3){ci++;continue;}
+      rec.push({ri:ri-grp[0],ci,c,l:'',f:feat(inner(c))});ci++;}}
+    const readCell=async r=>{const sc=Math.max(1,Math.min(4,90/r.c.height));let d=await recog(pad(r.c,sc),'7','()1234abcd');let m=((d.lines||[]).map(l=>l.text).join('').match(/[1-4a-d]/)||[''])[0];
+      if(!m){d=await recog(pad(r.c,sc),'10','1234abcd');m=((d.lines||[]).map(l=>l.text).join('').match(/[1-4a-d]/)||[''])[0];}r.l=m;r.ocr=1;};
+    /* learn the look of each answer from the first ~3 rows, then only OCR cells that do not clearly match one of them */
+    const learn=rec.slice(0,Math.min(rec.length,Math.max(24,per*3)));await Promise.all(learn.map(readCell));
+    {const cen0={};for(const r of learn)if(r.l){(cen0[r.l]=cen0[r.l]||{n:0,v:new Float32Array(r.f.length)}).n++;r.f.forEach((v,i)=>cen0[r.l].v[i]+=v);}
+     const C0=Object.entries(cen0).filter(([k,c])=>c.n>=2).map(([k,c])=>[k,c.v.map(v=>v/c.n)]);const doubt=[];
+     for(const r of rec){if(r.ocr)continue;if(C0.length<2){doubt.push(r);continue;}const ds=C0.map(([k,v])=>{let d=0;for(let i=0;i<v.length;i++)d+=(v[i]-r.f[i])**2;return[k,d];}).sort((a,b)=>a[1]-b[1]);
+       if(ds[0][1]<ds[1][1]*.6)r.l=ds[0][0];else doubt.push(r);}
+     await Promise.all(doubt.map(readCell));}
+    rec.forEach(r=>{r.c=null;});
+    const g0=rows[grp[0]],s0=rowSegs[grp[0]],ia0=isAns[grp[0]],numC=s0.filter((_,k)=>!ia0[k]).slice(0,1);
+    const nd=rec.filter(r=>/\d/.test(r.l)).length,nl=rec.filter(r=>/[a-d]/.test(r.l)).length;rec.forEach(r=>{if(nd>=nl&&/[a-d]/.test(r.l))r.l='';if(nl>nd&&/\d/.test(r.l))r.l='';});
+    /* template vote: every "(1)" on the page looks the same — reassign each cell to the nearest class centre */
+    const cen={};for(const r of rec)if(r.l&&r.f){(cen[r.l]=cen[r.l]||{n:0,v:new Float32Array(r.f.length)}).n++;r.f.forEach((v,i)=>cen[r.l].v[i]+=v);}
+    const C=Object.entries(cen).filter(([k,c])=>c.n>=2).map(([k,c])=>[k,c.v.map(v=>v/c.n)]);
+    if(C.length>=2)for(const r of rec)if(r.f){let bk=r.l,bd=1e9,own=1e9;for(const[k,v]of C){let d=0;for(let i=0;i<v.length;i++)d+=(v[i]-r.f[i])**2;if(d<bd){bd=d;bk=k;}if(k===r.l)own=d;}
+      if(!r.l||bd<own*.55)r.l=bk;}
+    /* question numbers: consecutive, the first one read from the first number cell */
+    let start=1;const prevG=out[out.length-1],cont=prevG&&grp===groups[0]&&prevG.sec===G.sec&&G.y0-prevG.y1<H*.03;
+    if(cont)start=prevG.last+1;else if(numC.length){const nc=cellC(numC[0][0],numC[0][1],g0[0],g0[1]);const d=await ocrWith(worker,pad(nc,Math.max(1,Math.min(4,90/Math.max(4,nc.height)))),'7','0123456789.');const m=((d.lines||[]).map(l=>l.text).join('').match(/\d{1,3}/)||[])[0];if(m)start=+m;}
+    const pairs=rec.filter(r=>r.l).map(r=>[String(start+r.ri*per+r.ci),r.l]);const gsec=G.sec;
+    const gy0=rows[grp[0]][0],gy1=rows[grp[grp.length-1]][1];
+    if(pairs.length){const last=start+Math.max(...rec.map(r=>r.ri*per+r.ci));if(cont){prevG.pairs.push(...pairs);prevG.y1=gy1;prevG.last=last;}else out.push({y0:gy0,y1:gy1,x0:xs[0],x1:xs[xs.length-1],pairs,last,sec:gsec});}
+    }
+  }
+  return out;
+}
+/* copy of the page with table rules / box lines whitened (rules make Tesseract misread cell text) */
+function unruled(N,W,H){
+  const M=N.slice(),hl=Math.round(W*.05),vl=Math.round(H*.025);
+  /* dark rules are removed completely; faint rules / cell shading only where the pixel itself is light */
+  for(const[T,lim]of[[INK,0],[205,125]]){
+    for(let y=0;y<H;y++){const r=y*W;let s=-1;for(let x=0;x<=W;x++){const on=x<W&&N[r+x]<T;if(on&&s<0)s=x;else if(!on&&s>=0){if(x-s>=hl)for(let k=s;k<x;k++)if(N[r+k]>=lim)M[r+k]=255;s=-1;}}}
+    for(let x=0;x<W;x++){let s=-1;for(let y=0;y<=H;y++){const on=y<H&&N[y*W+x]<T;if(on&&s<0)s=y;else if(!on&&s>=0){if(y-s>=vl)for(let k=s;k<y;k++)if(N[k*W+x]>=lim)M[k*W+x]=255;s=-1;}}}
+  }
+  return M;
+}
+/* find column gutters (white strips or thin divider lines) and full-width bands */
+function layout(N,W,H){
+  /* try several vertical windows: a big title block or full-width figure can hide the gutter in one of them */
+  let best=null;
+  for(const[wa,wb]of[[.07,.93],[.35,.93],[.55,.95],[.07,.6]]){const r=gutters(N,W,H,wa,wb);if(!best||r.g.length>best.g.length)best=r;if(r.g.length)break;}
+  return layoutFrom(N,W,H,best);
+}
+function gutters(N,W,H,wa,wb){
+  const yA=Math.round(H*wa),yB=Math.round(H*wb),f=new Float32Array(W);let rows=0;
+  for(let y=yA;y<yB;y+=2){rows++;const r=y*W;for(let x=0;x<W;x++)if(N[r+x]<INK)f[x]++;}
+  for(let x=0;x<W;x++)f[x]/=rows;
+  const w=Math.max(2,Math.round(W*.003)),sm=new Float32Array(W);
+  for(let x=0;x<W;x++){let s=0,n=0;for(let k=-w;k<=w;k++){const xx=x+k;if(xx>=0&&xx<W){s+=f[xx];n++;}}sm[x]=s/n;}
+  const thr=.012,low=Array.from(sm,v=>v<thr),runs=[];
+  for(let x=0;x<W;){let e=x;while(e<W&&low[e]===low[x])e++;runs.push({a:x,b:e,low:low[x]});x=e;}
+  const trueLow=low.slice();
+  for(let k=1;k<runs.length-1;k++){const r=runs[k];if(!r.low&&r.b-r.a<W*.012&&runs[k-1].low&&runs[k+1].low&&runs[k-1].b-runs[k-1].a>=W*.003&&runs[k+1].b-runs[k+1].a>=W*.003)for(let x=r.a;x<r.b;x++)low[x]=true;}
+  const g=[];for(let x=0;x<W;){let e=x;while(e<W&&low[e]===low[x])e++;if(low[x]&&e-x>=W*.011&&x>W*.14&&e<W*.86)g.push({a:x,b:e});x=e;}
+  /* content edges: keep sparse ink such as the column of question numbers (only a few digits down the page) */
+  let left=Math.round(W*.004),right=W-1-Math.round(W*.004);while(left<W&&f[left]<.0015)left++;while(right>0&&f[right]<.0015)right--;
+  if(right<=left){left=0;right=W-1;}
+  let splits=g.map(r=>(r.a+r.b)/2);
+  const ok=sp=>{const xs=[left,...sp,right],ws=[];for(let i=1;i<xs.length;i++){if(xs[i]-xs[i-1]<W*.17)return false;ws.push(xs[i]-xs[i-1]);}return Math.max(...ws)/Math.min(...ws)<1.45;};
+  while(splits.length&&(!ok(splits)||splits.length>3)){
+    let k=0,mn=1e9;g.forEach((r,i)=>{if(r.b-r.a<mn){mn=r.b-r.a;k=i;}});g.splice(k,1);splits=g.map(r=>(r.a+r.b)/2);}
+  return{g,trueLow,left,right,splits};
+}
+function layoutFrom(N,W,H,G){
+  const{g,trueLow,left,right,splits}=G;
+  const L=Math.max(0,left-8),R=Math.min(W,right+8),cols=[];{const xs=[L,...splits,R];for(let i=1;i<xs.length;i++)cols.push([Math.round(xs[i-1]),Math.round(xs[i])]);}
+  if(cols.length===1)return{cols,regions:[{x0:L,x1:R,y0:0,y1:H,span:true}]};
+  /* rows whose ink crosses a gutter -> full-width bands */
+  const span=new Uint8Array(H),gl=g.map(gg=>{const xs=[];for(let x=gg.a;x<gg.b;x++)if(trueLow[x])xs.push(x);return xs;});
+  for(let y=0;y<H;y++){const r=y*W;let all=true;for(const xs of gl){let n=0;for(const x of xs)if(N[r+x]<INK)n++;if(n<Math.max(3,xs.length*.12)){all=false;break;}}span[y]=all?1:0;}
+  /* a real full-width line crosses every gutter with no white gap wider than a word space */
+  const crosses=(a,b)=>g.every(gg=>{const xa=Math.max(0,Math.round(gg.a-W*.02)),xb=Math.min(W,Math.round(gg.b+W*.02));let gap=0,mx=0;
+    for(let x=xa;x<xb;x++){let on=false;if(trueLow[x]||x<gg.a||x>=gg.b)for(let y=a;y<b&&!on;y++)if(N[y*W+x]<INK)on=true;if(on)gap=0;else if(++gap>mx)mx=gap;}return mx<W*.009;});
+  const bands=[];let y=0;
+  while(y<H){if(!span[y]){y++;continue;}let e=y;let gap=0;while(e<H&&gap<H*.006){if(span[e])gap=0;else gap++;e++;}const b1=e-gap;if(b1-y>=H*.006&&crosses(y,b1))bands.push([Math.max(0,y-4),Math.min(H,b1+4)]);y=e;}
+  const regions=[];let cy=0;
+  const pushCols=(a,b)=>{if(b-a<H*.012)return;cols.forEach(c=>regions.push({x0:c[0],x1:c[1],y0:a,y1:b,span:false}));};
+  for(const[a,b]of bands){pushCols(cy,a);regions.push({x0:L,x1:R,y0:a,y1:b,span:true});cy=b;}
+  pushCols(cy,H);
+  return{cols,regions};
+}
+
+/* =====================================================================
+   tokens: digital PDF (fonts give bold/italic, size/baseline give sup/sub)
+   ===================================================================== */
+function pdfToks(pg){
+  const its=[];
+  for(const it of pg.tc.items){if(!it.str.trim())continue;const[x,y]=pg.vp.convertToViewportPoint(it.transform[4],it.transform[5]);const fn=pg.fonts[it.fontName]||'';
+    its.push({s:it.str,x,y,h:Math.hypot(it.transform[2],it.transform[3])*pg.vp.scale,w:it.width*pg.vp.scale,b:/bold|black|heavy|semibold|demi|,B\b/i.test(fn),i:/italic|oblique|,I\b/i.test(fn)});}
+  its.sort((a,b)=>a.y-b.y);const ls=[];
+  for(const it of its){const l=ls.find(l=>Math.abs(l.y-it.y)<.55*Math.max(l.h,it.h)&&Math.abs(l.cx-(it.x+it.w/2))<pg.W);if(l){l.it.push(it);l.h=Math.max(l.h,it.h);}else ls.push({y:it.y,h:it.h,cx:it.x,it:[it]});}
+  const toks=[];
+  ls.forEach(l=>{
+    const mh=l.h,main=l.it.filter(t=>t.h>=.8*mh),ref=med(main.map(t=>t.y));l.it.sort((a,b)=>a.x-b.x);let pe=-1e9;
+    for(const t of l.it){
+      const k=t.h<.8*mh?(ref-t.y>.15*mh?'sup':t.y-ref>.08*mh?'sub':''):'';
+      if(k){toks.push({t:t.s.trim(),[k]:1,glue:t.x-pe<.3*mh?1:0,x0:t.x,x1:t.x+t.w,y0:t.y-t.h,y1:t.y,conf:100,b:t.b,i:t.i});pe=t.x+t.w;continue;}
+      const n=t.s.length;let o=0,first=1;
+      for(const w of t.s.split(/\s+/).filter(Boolean)){const p=t.s.indexOf(w,o);o=p+w.length;
+        toks.push({t:w,x0:t.x+t.w*p/n,x1:t.x+t.w*o/n,y0:t.y-t.h*.8,y1:t.y+t.h*.2,conf:100,b:t.b,i:t.i,glue:first&&p===0&&t.x-pe<.12*mh?1:0});first=0;}
+      pe=t.x+t.w;
+    }
+  });
+  /* re-join split option labels such as "(" + "2) Robert" */
+  for(let k=toks.length-2;k>=0;k--){const a=toks[k],b=toks[k+1];if(/^[(\[]$/.test(a.t)&&b.glue&&Math.abs(a.y1-b.y1)<4){b.t=a.t+b.t;b.x0=a.x0;b.glue=a.glue;toks.splice(k,1);}}
+  return toks;
+}
+/* group free tokens into lines (digital PDFs) */
+function groupLines(toks){
+  toks.sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1));const ls=[];
+  for(const t of toks){const cy=(t.y0+t.y1)/2,h=t.y1-t.y0;let l=null;for(let k=ls.length-1;k>=0&&k>=ls.length-4;k--){const L=ls[k];if(Math.abs(L.cy-cy)<.5*Math.max(L.h,h)){l=L;break;}}
+    if(l){l.ts.push(t);if(!t.sup&&!t.sub){l.h=Math.max(l.h,h);}}else ls.push({cy,h,ts:[t]});}
+  return ls.map(l=>l.ts);
+}
+
+/* =====================================================================
+   style detection for scanned/photographed text
+   ===================================================================== */
+const ASC=/[A-Z0-9bdfhklt]/,XL=/[acemnorsuvwxz]/,DESC=/[gjpqyQ,;()\[\]{}]/;
+function styleLine(ts,N,W,H,detStyle){
+  /* baseline + cap height from symbols */
+  const sy=ts.flatMap(t=>t.syms||[]);let base,capH;
+  const bs=sy.filter(s=>/[A-Za-z0-9]/.test(s.t)&&!DESC.test(s.t));
+  let slope=0,x0m=0;
+  if(bs.length>=3){
+    /* baseline may be tilted in photos: robust linear fit of glyph bottoms */
+    const fit=a=>{const n=a.length,mx=a.reduce((s,q)=>s+(q.x0+q.x1)/2,0)/n,my=a.reduce((s,q)=>s+q.y1,0)/n;let sxy=0,sxx=0;for(const q of a){const dx=(q.x0+q.x1)/2-mx;sxy+=dx*(q.y1-my);sxx+=dx*dx;}return[sxx?sxy/sxx:0,mx,my];};
+    let[sl,mx,my]=fit(bs);const res=bs.map(q=>Math.abs(q.y1-(my+sl*((q.x0+q.x1)/2-mx))));const lim=Math.max(2,pct(res,.7)*1.5);const bs2=bs.filter((q,k)=>res[k]<=lim);
+    if(bs2.length>=3)[sl,mx,my]=fit(bs2);if(Math.abs(sl)<.08){slope=sl;x0m=mx;}else{my=med(bs.map(s=>s.y1));}
+    base=my;const as=sy.filter(s=>ASC.test(s.t)).map(s=>s.y1-s.y0),xs=sy.filter(s=>XL.test(s.t)).map(s=>s.y1-s.y0);
+    capH=as.length>=2?med(as):xs.length?med(xs)*1.4:med(ts.map(t=>t.y1-t.y0));}
+  else{base=med(ts.map(t=>t.y1));capH=med(ts.map(t=>t.y1-t.y0))*.85;}
+  const lh=Math.max(6,capH),BL=x=>base+slope*(x-x0m);
+  for(const t of ts){
+    /* sub/superscript characters inside a word */
+    const S=t.syms||[];
+    if(S.length>1){
+      S.forEach(s=>{const h=s.y1-s.y0,bl=BL((s.x0+s.x1)/2);s.k='';if(!/[0-9+\-−–]/.test(s.t))return;
+        if(h<.8*capH&&s.y1<bl-.3*capH&&s.y0<bl-.88*capH)s.k='sup';else if(h<.82*capH&&s.y1>bl+.16*capH&&s.y0>bl-.72*capH)s.k='sub';});
+      S.forEach((s,i)=>{if(/[+\-−–]/.test(s.t)&&s.k){const a=S[i-1],b=S[i+1];if(!((a&&a.k===s.k&&/[0-9nx]/.test(a.t))||(b&&b.k===s.k&&/[0-9nx]/.test(b.t))))s.k='';}});
+      if(S[0].k&&S.every(s=>s.k===S[0].k)){t[S[0].k]=1;S.forEach(s=>s.k='');}  /* whole word raised -> handled below */
+      else if(S.some(s=>s.k)&&S.some(s=>!s.k&&/[A-Za-z0-9)]/.test(s.t))){t.rich=S.map(s=>s.k?`<${s.k}>${esc(s.t)}</${s.k}>`:esc(s.t)).join('').replace(/<\/(sup|sub)><\1>/g,'');}
+    }
+    const h=t.y1-t.y0;
+    if(!t.sup&&!t.sub&&/^[−\-+]?[0-9]{1,3}[+\-−]?$/.test(t.t)&&h<.75*capH){const bl=BL((t.x0+t.x1)/2);if(t.y1<bl-.3*capH)t.sup=1;else if(t.y1>bl+.16*capH)t.sub=1;}
+    if(t.sup||t.sub)t.glue=1;
+    if(!detStyle)continue;
+    /* stroke thickness = mean over ink pixels of min(horizontal run, vertical run) */
+    const x0=Math.max(0,Math.round(t.x0)),x1=Math.min(W-1,Math.round(t.x1)),y0=Math.max(0,Math.round(t.y0)),y1=Math.min(H-1,Math.round(t.y1)),w=x1-x0+1,hh=y1-y0+1;
+    if(w<4||hh<5)continue;
+    const hr=new Uint16Array(w*hh),vr=new Uint16Array(w*hh);let inkN=0;
+    for(let y=0;y<hh;y++){let s=0;for(let x=0;x<=w;x++){const on=x<w&&N[(y0+y)*W+x0+x]<INK;if(on)continue;for(let k=s;k<x;k++)hr[y*w+k]=x-s;s=x+1;}}
+    for(let x=0;x<w;x++){let s=0;for(let y=0;y<=hh;y++){const on=y<hh&&N[(y0+y)*W+x0+x]<INK;if(on)continue;for(let k=s;k<y;k++)vr[k*w+x]=y-s;s=y+1;}}
+    let sum=0;for(let k=0;k<w*hh;k++)if(hr[k]){sum+=Math.min(hr[k],vr[k]);inkN++;}
+    t.sw=inkN?sum/inkN/lh:0;t.ink=inkN/(w*hh);
+    /* underline: a nearly solid row in the lower part of the box or just below */
+    const ua=Math.round(y1-.35*hh),ub=Math.min(H-1,Math.round(y1+.3*capH));
+    for(let y=ua;y<=ub&&!t.u&&t.t.replace(/[^A-Za-z0-9]/g,'').length>=3;y++){let n=0;for(let x=x0;x<=x1;x++)if(N[y*W+x]<INK)n++;if(n>.82*w&&w>.6*capH)t.u=1;}
+    /* italic: shearing back by ~12° makes italic strokes vertical (sharper column profile) */
+    if(t.t.replace(/[^A-Za-z]/g,'').length>=3&&!t.u){
+      const prof=s=>{const L=w+Math.ceil(hh*s)+2,p=new Float32Array(L);for(let y=0;y<hh;y++){const dx=Math.round((hh-y)*s);for(let x=0;x<w;x++)if(N[(y0+y)*W+x0+x]<INK)p[x-dx+Math.ceil(hh*s)]++;}let m=0;for(const v of p)m+=v;m/=L;let v2=0;for(const v of p)v2+=(v-m)*(v-m);return v2/L;};
+      const a=prof(0),b=prof(.21),c=prof(-.21);t.it=a>0?Math.min(b/a,1e3):1;t.itn=a>0?c/a:1;
+    }
+  }
+}
+function finishStyles(lines){
+  const all=lines.flatMap(l=>l.ts).filter(t=>t.sw&&t.t.replace(/[^A-Za-z0-9]/g,'').length>=2);
+  if(all.length<8)return;
+  /* bold: compare with the regular text NEAR the word (photos blur unevenly) */
+  const H=lines[0].pg.H;
+  for(const l of lines)for(const t of l.ts){
+    if(!t.sw)continue;const cy=(t.y0+t.y1)/2;let near=all.filter(u=>u.reg===t.reg&&Math.abs((u.y0+u.y1)/2-cy)<H*.12);
+    if(near.length<15)near=all.filter(u=>Math.abs((u.y0+u.y1)/2-cy)<H*.2);if(near.length<15)near=all;
+    const ref=pct(near.map(u=>u.sw),.3);
+    if(t.t.replace(/[^A-Za-z0-9]/g,'').length>=1)t.b=t.sw>ref*1.4?1:0;
+  }
+  /* italic: slant clearly stronger than the rest of the same line (camera perspective slants everything a little) */
+  for(const l of lines){const sc=l.ts.filter(t=>t.it).map(t=>t.it/Math.max(.5,t.itn));if(sc.length<3)continue;const m=med(sc);
+    for(const t of l.ts)if(t.it)t.i=(t.it/Math.max(.5,t.itn))>Math.max(1.3,m*1.45)?1:0;}
+  /* smooth: a lone non-bold short word between bold words is bold (e.g. "of") */
+  for(const l of lines)l.ts.forEach((t,k)=>{const a=l.ts[k-1],b=l.ts[k+1];if(!t.b&&a&&b&&a.b&&b.b&&t.t.length<=3)t.b=1;if(t.b&&a&&b&&!a.b&&!b.b&&t.t.length<=2&&!/\d/.test(t.t))t.b=0;});
+}
+/* OCR clean-ups (Greek letters, ohm, common misreads) on plain token text */
+const GREEK=[
+  [/^[aα]-(helix|helices|helical|amylase|ketoglutarate|ketoglutaric|chain|chains|globulin|tubulin|cells?|particles?|keratin|glucose|D-glucose|linkage|carbon|amino|rays?|decay)/i,'α-$1'],
+  [/^[BßP3]-(pleated|sheets?|carotene|cells?|oxidation|galactosidase|globulin|chain|chains|particles?|lactam|tubulin|glucose|linkage|rays?|decay|keratin|amylase|blockers?)/i,'β-$1'],
+  [/^[yY]-(globulins?|rays?|tubulin|chain|aminobutyric)/,'γ-$1'],
+  [/^[5δ]-(helix|pleated|sheets?)/,'δ-$1'],
+];
+function fixTok(s){for(const[r,v]of GREEK)if(r.test(s))return s.replace(r,v);return s.replace(/(\d)[Q€£](?![A-Za-z])/g,'$1Ω').replace(/^(\d+(?:\.\d+)?)A$/,'$1 Å');}
+
+/* =====================================================================
+   OFFLINE engine: one page -> ordered lines with styled tokens
+   ===================================================================== */
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+let REOCR=true,WORKER=null,KEYCONT=false;
+/* a pool of Tesseract workers (one per spare CPU core): columns, re-read lines and key cells are OCR'd in parallel */
+const POOL={ws:[],free:[],q:[],
+  async init(langs,n){const mkW=async()=>{const w=await Tesseract.createWorker(langs);await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});return w;};
+    const first=await mkW();this.add(first);const rest=await Promise.all(Array.from({length:n-1},()=>mkW().catch(()=>null)));rest.filter(Boolean).forEach(w=>this.add(w));},
+  add(w){this.ws.push(w);const nx=this.q.shift();if(nx)nx(w);else this.free.push(w);},
+  run(fn){return new Promise((res,rej)=>{const go=async w=>{try{res(await fn(w));}catch(e){rej(e);}finally{const nx=this.q.shift();if(nx)nx(w);else this.free.push(w);}};const w=this.free.pop();if(w)go(w);else this.q.push(go);});},
+  async end(){for(const w of this.ws){try{await w.terminate();}catch(e){}}this.ws=[];this.free=[];this.q=[];}};
+/* one OCR job; a failure (bad crop, out of memory) returns an empty result instead of stopping the conversion */
+function recog(c,psm='6',wl=''){
+  if(!c||c.width<2||c.height<2)return Promise.resolve({lines:[]});
+  return POOL.run(async w=>{const ch=psm!=='6'||!!wl;
+    try{if(ch)await w.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:wl||''});return(await w.recognize(c)).data||{lines:[]};}
+    catch(e){console.warn('OCR job failed',e);return{lines:[]};}
+    finally{if(ch){try{await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});}catch(e){}}}});
+}
+const ocrWith=(_w,c,psm,wl)=>recog(c,psm,wl);
+function wordsToToks(words,ox,oy,sc,ri){
+  const ts=[];
+  for(const w of words||[]){const tx=(w.text||'').trim();if(!tx)continue;if(w.confidence<35&&tx.length<=3&&!/^[\(\[]?[A-Da-d1-4][\)\]]$/.test(tx))continue;if(/^[|¦!:]+$/.test(tx)&&(w.bbox.y1-w.bbox.y0)>(w.bbox.x1-w.bbox.x0)*3)continue;if(/^['‘’`,;:]$/.test(tx)&&w.confidence<80)continue;
+    const B=b=>({x0:b.x0/sc+ox,y0:b.y0/sc+oy,x1:b.x1/sc+ox,y1:b.y1/sc+oy});
+    ts.push({t:fixTok(tx),...B(w.bbox),conf:w.confidence,reg:ri,syms:(w.symbols||[]).map(s=>({t:s.text,...B(s.bbox)}))});}
+  for(let k=0;k<ts.length;k++){const t=ts[k],m=t.t.match(/^(.*[^\s(\[])(\([A-Da-d1-4]\).*)$/);if(!m||m[1].length<1)continue;
+    const fr=m[1].length/t.t.length,xm=t.x0+(t.x1-t.x0)*fr,sy=t.syms||[];
+    ts.splice(k,1,{...t,t:m[1],x1:xm,syms:sy.slice(0,m[1].length)},{...t,t:m[2],x0:xm,syms:sy.slice(m[1].length)});}
+  return ts;
+}
+/* straighten a tilted scan/photo: the angle that gives the sharpest text-line profile */
+function deskew(c){
+  const sw=700,sc=sw/c.width,sh=Math.round(c.height*sc),t=mk(sw,sh),x=t.getContext('2d');x.drawImage(c,0,0,sw,sh);
+  const d=x.getImageData(0,0,sw,sh).data,pts=[];for(let y=0;y<sh;y++)for(let i=0;i<sw;i++){const k=(y*sw+i)*4;if(d[k]*.3+d[k+1]*.59+d[k+2]*.11<120)pts.push(i-sw/2,y);}
+  if(pts.length<500)return 0;
+  const score=a=>{const tn=Math.tan(a*Math.PI/180),h=new Float32Array(sh*2);for(let j=0;j<pts.length;j+=2){const yy=Math.round(pts[j+1]+pts[j]*tn+sh/2);if(yy>=0&&yy<h.length)h[yy]++;}let m=0;for(const v of h)m+=v;m/=h.length;let v2=0;for(const v of h)v2+=(v-m)**2;return v2;};
+  let best=0,bs=score(0);for(let a=-4;a<=4.001;a+=.25){const v=score(a);if(v>bs){bs=v;best=a;}}
+  for(let a=best-.2;a<=best+.2;a+=.05){const v=score(a);if(v>bs){bs=v;best=a;}}
+  return best;
+}
+function rotateC(c,deg){const o=mk(c.width,c.height),x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.translate(o.width/2,o.height/2);x.rotate(deg*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return o;}
+async function ocrPage(pg,worker,detStyle){
+  if(pg.kind!=='digital'){const a=deskew(pg.c);if(Math.abs(a)>=.3){pg.c=rotateC(pg.c,a);pg.skew=a;}}
+  const{W,H}=pg,N=normGray(pg.c),LY=layout(N,W,H);pg.regions=LY.regions;pg.ncols=LY.cols.length;
+  const lines=[];
+  if(pg.kind==='digital'){
+    const toks=pdfToks(pg);
+    for(const t of toks){const cx=(t.x0+t.x1)/2,cy=(t.y0+t.y1)/2;t.reg=pg.regions.findIndex(r=>cx>=r.x0&&cx<r.x1&&cy>=r.y0&&cy<r.y1);if(t.reg<0)t.reg=0;t.t=fixTok(t.t);}
+    pg.regions.forEach((r,ri)=>groupLines(toks.filter(t=>t.reg===ri)).forEach(ts=>lines.push(mkLine(ts,pg,ri))));
+  }else{
+    const MU=unruled(N,W,H),oc=grayCanvas(MU,W,H);pg.MU=MU;
+    /* all columns of the page at once */
+    const res=await Promise.all(pg.regions.map((r,ri)=>{const pad=6,x0=Math.max(0,r.x0-pad),y0=Math.max(0,r.y0-pad),x1=Math.min(W,r.x1+pad),y1=Math.min(H,r.y1+pad);
+      if(STOP||y1-y0<14||x1-x0<30)return null;const c=mk(x1-x0,y1-y0);c.getContext('2d').drawImage(oc,x0,y0,c.width,c.height,0,0,c.width,c.height);
+      return recog(c).then(d=>({d,x0,y0,ri}));}));
+    const raw=[];
+    for(const R0 of res){if(!R0)continue;for(const L of R0.d.lines||[]){const ts=wordsToToks(L.words,R0.x0,R0.y0,1,R0.ri);if(ts.length)raw.push({ts,ri:R0.ri,mc:avg(ts.map(t=>t.conf))});}}
+    /* second pass only for the clearly unclear lines (at most 14 per page), enlarged and read as single lines, in parallel */
+    if(REOCR){const low=raw.filter(x=>x.mc<72).sort((a,b)=>a.mc-b.mc).slice(0,14);
+      await Promise.all(low.map(async x=>{const ts=x.ts,lh=med(ts.map(t=>t.y1-t.y0)),lx0=Math.max(0,Math.min(...ts.map(t=>t.x0))-lh*.6),ly0=Math.max(0,Math.min(...ts.map(t=>t.y0))-lh*.45),lx1=Math.min(W,Math.max(...ts.map(t=>t.x1))+lh*.6),ly1=Math.min(H,Math.max(...ts.map(t=>t.y1))+lh*.45);
+        const sc=Math.max(1,Math.min(3,64/Math.max(8,lh))),lc=mk((lx1-lx0)*sc,(ly1-ly0)*sc),lg=lc.getContext('2d');lg.imageSmoothingQuality='high';lg.drawImage(oc,lx0,ly0,lx1-lx0,ly1-ly0,0,0,lc.width,lc.height);
+        const d2=await recog(lc,'7'),ts2=wordsToToks((d2.lines||[]).flatMap(l=>l.words||[]),lx0,ly0,sc,x.ri);
+        const mc2=avg(ts2.map(t=>t.conf)),len=a=>a.map(t=>t.t).join('').length;if(ts2.length&&mc2>x.mc+4&&len(ts2)>=len(ts)*.7)x.ts=ts2;}));}
+    for(const x of raw){x.ts.sort((a,b)=>a.x0-b.x0);styleLine(x.ts,N,W,H,detStyle);lines.push(mkLine(x.ts,pg,x.ri));}
+    {const lhP=med(lines.map(l=>l.y1-l.y0))||20,tl=figComps(N,W,H,pg.regions,lines).filter(b=>textLike(N,W,H,b,lhP));
+     await Promise.all(tl.map(async b=>{const x0=Math.max(0,b.x0-8),y0=Math.max(0,b.y0-6),x1=Math.min(W,b.x1+8),y1=Math.min(H,b.y1+6);if(x1-x0<10||y1-y0<8)return;
+       const c=mk(x1-x0,y1-y0);c.getContext('2d').drawImage(oc,x0,y0,c.width,c.height,0,0,c.width,c.height);
+       const d=await recog(c,(y1-y0)<lhP*1.9?'7':'6');
+       const got=(d.lines||[]).flatMap(L=>L.words||[]).filter(w=>(w.text||'').trim()).length;if(!got)return;
+       /* replace the low-confidence guesses that were there */
+       for(const l of lines){l.ts=l.ts.filter(t=>!((t.x0+t.x1)/2>x0&&(t.x0+t.x1)/2<x1&&(t.y0+t.y1)/2>y0&&(t.y0+t.y1)/2<y1&&t.conf<(t.t.length>1?40:65)));}
+       for(let k=lines.length-1;k>=0;k--)if(!lines[k].ts.length)lines.splice(k,1);
+       for(const L of d.lines||[]){const ts=wordsToToks(L.words,x0,y0,1,b.reg);if(!ts.length)continue;ts.forEach(t=>{t.conf=Math.max(t.conf,46);});ts.sort((a,b2)=>a.x0-b2.x0);styleLine(ts,N,W,H,detStyle);lines.push(mkLine(ts,pg,b.reg));}}));}
+    if(detStyle)finishStyles(lines);
+    lines.forEach(l=>{l.text=joinT(l.ts);});
+    pg.keyGrids=REOCR?await readKeyGrids(N,pg.MU,W,H,worker,lines,KEYCONT):[];KEYCONT=pg.keyGrids.length>0;pg.MU=null;
+  }
+  lines.forEach(l=>{l.text=joinT(l.ts);const cy=(l.y0+l.y1)/2;l.hf=cy<H*.06||cy>H*.955;});
+  /* lines inside an answer-key grid are replaced by the grid reading; the nearest "Section X" line above names the grid */
+  if(pg.keyGrids&&pg.keyGrids.length){
+    for(const g of pg.keyGrids){if(g.sec)continue;const above=lines.filter(l=>l.y1<=g.y0+4&&/Section\s*[-–:]?\s*([A-H])\b/i.test(l.text)).sort((a,b)=>b.y1-a.y1)[0];g.sec=above?above.text.match(/Section\s*[-–:]?\s*([A-H])\b/i)[1].toUpperCase():'';}
+    for(let k=lines.length-1;k>=0;k--){const l=lines[k],cy=(l.y0+l.y1)/2,cx=(l.x0+l.x1)/2;if(pg.keyGrids.some(g=>cy>g.y0-4&&cy<g.y1+4&&cx>g.x0-W*.03&&cx<g.x1+W*.03))lines.splice(k,1);}
+  }
+  lines.sort((a,b)=>a.reg-b.reg||a.y0-b.y0);
+  /* figure candidates: ink not covered by recognised words, per region */
+  pg.comps=figComps(N,W,H,pg.regions,lines);
+  {const cs=Math.max(6,Math.round(W/160)),gw=Math.ceil(W/cs),gh=Math.ceil(H/cs),g=new Uint16Array(gw*gh);for(let y=0;y<H;y++){const r=(y/cs|0)*gw;for(let x=0;x<W;x++)if(N[y*W+x]<110)g[r+(x/cs|0)]++;}pg.inkG={cs,gw,gh,g};}
+  pg.lines=lines;
+}
+function mkLine(ts,pg,ri){ts.sort((a,b)=>a.x0-b.x0);ts.forEach((t,i)=>{t.fl=!i;t.pg=pg;});return{ts,pg,reg:ri,x0:ts[0].x0,x1:Math.max(...ts.map(t=>t.x1)),y0:Math.min(...ts.map(t=>t.y0)),y1:Math.max(...ts.map(t=>t.y1)),text:''};}
+const joinT=ts=>ts.map((t,i)=>(i&&!t.glue?' ':'')+t.t).join('');
+/* ink blob made of text lines (bands no taller than ~1.8 text lines) rather than a drawing */
+function textLike(N,W,H,b,lh){
+  const x0=Math.max(0,b.x0),x1=Math.min(W,b.x1),y0=Math.max(0,b.y0),y1=Math.min(H,b.y1);if(y1-y0>lh*7)return false;
+  const bands=[];let st=-1,gap=0;
+  for(let y=y0;y<=y1;y++){let n=0;if(y<y1)for(let x=x0;x<x1;x++)if(N[y*W+x]<110){n++;if(n>2)break;}
+    if(n>2){if(st<0)st=y;gap=0;}else if(st>=0&&++gap>2){bands.push(y-gap-st);st=-1;gap=0;}}
+  if(st>=0)bands.push(y1-st);
+  return bands.length>0&&bands.every(h=>h<=lh*1.8)&&(x1-x0)>lh*1.5;
+}
+function figComps(N,W,H,regions,lines){
+  const cs=Math.max(6,Math.round(W/160)),gw=Math.ceil(W/cs),gh=Math.ceil(H/cs),cov=new Uint8Array(gw*gh),ink=new Uint16Array(gw*gh);
+  for(const l of lines)for(const t of l.ts){if(t.conf<(t.t.length>1?40:65))continue;
+    for(let y=Math.max(0,(t.y0/cs|0)-1);y<=Math.min(gh-1,(t.y1/cs|0)+1);y++)for(let x=Math.max(0,(t.x0/cs|0)-1);x<=Math.min(gw-1,(t.x1/cs|0)+1);x++)cov[y*gw+x]=1;}
+  for(let y=0;y<H;y++){const r=(y/cs|0)*gw;for(let x=0;x<W;x++)if(N[y*W+x]<110){const k=r+(x/cs|0);if(!cov[k])ink[k]++;}}
+  const out=[];
+  regions.forEach((R,ri)=>{
+    const gx0=Math.ceil(R.x0/cs)+1,gx1=Math.floor(R.x1/cs)-1,gy0=Math.ceil(R.y0/cs),gy1=Math.floor(R.y1/cs),on=new Uint8Array(gw*gh),lab=new Uint8Array(gw*gh);
+    for(let y=gy0;y<=gy1;y++)for(let x=gx0;x<=gx1;x++)if(ink[y*gw+x]>=3)on[y*gw+x]=1;
+    for(let y=gy0;y<=gy1;y++)for(let x=gx0;x<=gx1;x++){const s=y*gw+x;
+      if(!on[s]||lab[s])continue;const stk=[s],b={x0:gw,y0:gh,x1:0,y1:0,n:0};lab[s]=1;
+      while(stk.length){const p=stk.pop(),px=p%gw,py=p/gw|0;b.n++;if(px<b.x0)b.x0=px;if(px>b.x1)b.x1=px;if(py<b.y0)b.y0=py;if(py>b.y1)b.y1=py;
+        for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const nx=px+dx,ny=py+dy;if(nx<gx0||ny<gy0||nx>gx1||ny>gy1)continue;const q=ny*gw+nx;if(on[q]&&!lab[q]){lab[q]=1;stk.push(q);}}}
+      const w=b.x1-b.x0+1,h=b.y1-b.y0+1;
+      const ex0=b.x0*cs,ex1=(b.x1+1)*cs;if(ex0<W*.02||ex1>W*.995)continue;
+      if(w>=6&&h>=4&&b.n>=16&&b.n>.1*w*h)out.push({reg:ri,x0:b.x0*cs-cs,y0:b.y0*cs-cs,x1:(b.x1+1)*cs+cs,y1:(b.y1+1)*cs+cs});
+    }});
+  return out;
+}
+
+/* =====================================================================
+   OFFLINE engine: lines -> headings / text / questions
+   ===================================================================== */
+const startRe=/^\s*(?:Q\.?\s*)?(\d{1,3})\s*[.):,]?\s+(?=[^\s|]{2}|[A-Z(]\s*[a-z(])/;
+const FAM={A:['A','B','C','D'],a:['a','b','c','d'],'1':['1','2','3','4']};
+const CONF={A:{A:'A4',B:'B8',C:'C©G(',D:'DO0P'},a:{a:'a@ào',b:'b6h',c:'c©eé¢',d:'d9'},'1':{1:'1lI|i',2:'2Z',3:'3',4:'4A'}};
+const mRe=/^[\(\[{|]\s*([^\s\)\]}|]{1,2})\s*[\)\]}|1l](.*)$/;
+function markerOf(t){
+  t={t:t.t.replace(/^[‘'`"’,.;:]+(?=[\(\[{])/,''),fl:t.fl};
+  let m=t.t.match(/^[\(\[{]\s*([^\s\)\]}]{1,2})\s*[\)\]}](.*)$/)||t.t.match(/^[\(\[{|]\s*([A-Da-d1-4©@])\s*[|1l](.*)$/);
+  if(!m&&t.fl)m=t.t.match(/^([A-Da-d1-4])[\.\)](.*)$/);
+  if(!m)return null;const c=m[1];if(c.length>1&&!/^[A-Da-d1-4][.,]$/.test(c))return null;
+  const ch=c[0],fams={};
+  for(const f in CONF)for(const k in CONF[f])if(CONF[f][k].includes(ch))(fams[f]=fams[f]||[]).push(k);
+  if(!Object.keys(fams).length)return null;
+  return{fams,rest:m[2]};
+}
+/* choose the last complete A-B-C-D chain (skips (i),(ii)… statements and labels inside option text) */
+function pickChain(toks){
+  /* bracketed labels "(a)" win over bare "A." list items (Column I entries etc.) */
+  const all=[];toks.forEach((t,i)=>{const m=markerOf(t);if(m)all.push({i,m,br:/^[‘'`"’,.;:]*[\(\[{|]/.test(t.t)||(t.fl&&/^\d\)/.test(t.t))});});
+  const b=pickFrom(all.filter(x=>x.br));if(b&&!b.partial)return b;
+  /* "(1)" misread ("qd)", "dQ)", "C1)"): labels 2-3-4 found in order, and a bracket-like token starts the line just above the "(2)" in the same column */
+  {const fx=recoverFirst(toks,all.filter(x=>x.br));if(fx)return fx;}
+  if(/column|match/i.test(joinT(toks)))return b;const c=pickFrom(all);return c&&!c.partial?c:(b||c);
+}
+function recoverFirst(toks,ms){
+  /* one of the four labels misread (e.g. "(2)" as "Q)"): the other three are found in order, and a bracket-like token starts a line
+     in the same column between its neighbours */
+  const shape=t=>t.fl&&/^[\(\[{|]?[^\s]{1,2}[\)\]}]$/.test(t.t);
+  for(const f in FAM){const L=FAM[f];
+    for(let miss=0;miss<4;miss++){
+      let pos=ms.length,ch=[],ok=true;
+      for(let k=3;k>=0;k--){if(k===miss){ch.unshift(null);continue;}let j=pos-1;while(j>=0&&!(ms[j].m.fams[f]||[]).includes(L[k]))j--;if(j<0){ok=false;break;}ch.unshift(ms[j]);pos=j;}
+      if(!ok)continue;
+      const prev=ch.slice(0,miss).filter(Boolean).pop(),nxt=ch.slice(miss+1).find(Boolean),ref=toks[(nxt||prev).i],lh=ref.y1-ref.y0;
+      const lo=prev?prev.i+1:Math.max(0,nxt.i-40),hi=nxt?nxt.i-1:Math.min(toks.length-1,prev.i+40);
+      for(let i=hi;i>=lo;i--){const t=toks[i];if(!shape(t)||markerOf(t)&&!(markerOf(t).fams[f]||[]).includes(L[miss]))continue;if(t.pg!==ref.pg||Math.abs(t.x0-ref.x0)>lh*1.5)continue;
+        if(nxt&&!(t.y0<toks[nxt.i].y0-lh*.4))continue;if(prev&&!(t.y0>toks[prev.i].y0+lh*.4))continue;
+        const lab=/^[\(\[{]/.test(ref.t)?'('+L[miss]+')':L[miss]+')';toks[i]={...t,t:lab};ch[miss]={i,m:{fams:{[f]:[L[miss]]},rest:''}};
+        return{f,chain:ch,start:ch[0].i};}
+    }}
+  return null;
+}
+function pickFrom(ms){
+  let best=null;
+  for(const f in FAM){
+    const L=FAM[f];let pos=ms.length,chain=[];
+    for(let k=3;k>=0;k--){let j=pos-1;while(j>=0&&!(ms[j].m.fams[f]||[]).includes(L[k]))j--;if(j<0){chain=null;break;}chain.unshift(ms[j]);pos=j;}
+    if(chain){const sc=chain[0].i;if(!best||sc>best.start||(sc===best.start&&f==='A'))best={f,chain,start:sc};}
+  }
+  if(best)return best;
+  /* partial: 2-3 consecutive labels from the start of a family */
+  for(const f in FAM){const L=FAM[f],ch=[];let k=0;for(const x of ms)if((x.m.fams[f]||[]).includes(L[k])){ch.push(x);k++;if(k===4)break;}
+    if(ch.length>=2&&(!best||ch.length>best.chain.length))best={f,chain:ch,start:ch[0].i,partial:1};}
+  return best;
+}
+function tokHtml(ts,brk){
+  /* group tokens with the same b/i/u style into one tag */
+  let out='',grp=null,buf='';
+  const flush=()=>{if(!grp)return;let s=buf;if(grp.u)s=`<u>${s}</u>`;if(grp.i)s=`<i>${s}</i>`;if(grp.b)s=`<b>${s}</b>`;out+=s;buf='';grp=null;};
+  ts.forEach((t,k)=>{
+    let h=t.rich||esc(t.t);if(t.sup)h=`<sup>${h}</sup>`;else if(t.sub)h=`<sub>${h}</sub>`;
+    const key=(t.b?1:0)+(t.i?2:0)+(t.u?4:0),sep=k?(brk&&brk(t)?'<br>':t.glue?'':' '):'';
+    if(grp&&grp.key===key){buf+=sep+h;}else{flush();out+=sep;grp={key,b:t.b,i:t.i,u:t.u};buf=h;}
+  });
+  flush();return out.replace(/<\/b><b>/g,'').replace(/\s+<br>/g,'<br>');
+}
+const itemStart=/^(\(?([ivx]{1,4}|[IVX]{1,4})[\).]|Statement|Assertion|Reason|\(?[A-Z]\)|[A-Z]\.|Column|List|[PQRS][.)]|•)/;
+function lineBold(l){const ts=l.ts.filter(t=>/[A-Za-z0-9]/.test(t.t));return ts.length?ts.filter(t=>t.b).length/ts.length:0;}
+function buildItemsOCR(pages,dropHF){
+  let items=[];let cur=null,next=null,inKey=false,key='',txt=null,lastName=null,sec='',keySec='';const keySegs=[];
+  const lhAll=med(pages.flatMap(p=>p.lines.map(l=>l.y1-l.y0)));
+  /* running headers/footers = lines in the top/bottom strip whose text repeats on other pages (or page-number / chapter lines) */
+  const hk=l=>l.text.toLowerCase().replace(/[^a-z]/g,'');const hc={};
+  pages.forEach(p=>new Set(p.lines.filter(l=>l.hf).map(hk)).forEach(k=>{if(k.length>=4)hc[k]=(hc[k]||0)+1;}));
+  const isHF=l=>l.hf&&(hc[hk(l)]>=2||/^\W*[A-Za-z]?\d{1,2}\s?\.\s?\d{1,3}\W/.test(l.text)||/\W\d{1,2}\s?\.\s?\d{1,3}\W*$/.test(l.text)||/^\W*\d{0,4}\W*$/.test(l.text)||/^\W*(chapter|unit)\s*[:\-]?\s*\d+\W*/i.test(l.text)||l.ts.every(t=>t.conf<60));
+  const closeTxt=()=>{txt=null;};
+  for(const pg of pages){
+    if(pg.name!==lastName){next=null;lastName=pg.name;}
+    if(pg.keyGrids&&pg.keyGrids.length){inKey=true;cur=null;for(const g of pg.keyGrids)keySegs.push({sec:g.sec||'',pairs:g.pairs});}
+    const cand=new Set(pg.lines.map(l=>{const m=l.text.match(startRe);return m?+m[1]:null;}).filter(x=>x!=null));
+    const regLeft=pg.regions.map((r,ri)=>{const xs=pg.lines.filter(l=>l.reg===ri&&l.ts.length>=3).map(l=>l.x0);return xs.length?pct(xs,.12):r.x0;});
+    for(let li=0;li<pg.lines.length;li++){
+      let l=pg.lines[li];
+      if(dropHF&&isHF(l)&&!startRe.test(l.text))continue;
+      if(l.ts.length&&med(l.ts.map(t=>t.conf))<30&&!startRe.test(l.text))continue;
+      if(/^\s*\d{1,3}\s*$/.test(l.text)&&(l.y1<pg.H*.1||l.y0>pg.H*.9))continue;
+      if(/^\s*(\d{1,4}\s*\|?\s*)?P\s?a\s?g\s?e(\s*\|?\s*\d{1,4})?(\s*of\s*\d+)?\s*$/i.test(l.text))continue;
+      const kp=keyPairs(l.text),secM=l.text.match(/^\W*Section\s*[-–:]?\s*([A-H])\b/i);
+      if(/^\W*(answer\s*key|answers?\s*(key)?\s*:?\s*$|ans\.?\s*key|hints?\s*(&|and)\s*solutions|उत्तर)/i.test(l.text)){inKey=true;keySec='';cur=null;continue;}
+      if(inKey&&secM){keySec=secM[1].toUpperCase();continue;}
+      if(kp.length>=2&&(inKey||l.text.replace(/\d{1,3}\s*[.,]\s*\(?\s*[1-4IlaA-dD]\s*\)/g,'').replace(/[^A-Za-z]/g,'').length<6)){
+        let sg=keySegs[keySegs.length-1];if(!sg||sg.sec!==keySec||(sg.pairs.length&&+kp[0][0]<+sg.pairs[sg.pairs.length-1][0]-20))keySegs.push(sg={sec:keySec,pairs:[]});
+        sg.pairs.push(...kp);cur=null;continue;}
+      if(inKey){if(!/[a-z]{4}/.test(l.text))continue;key+=' '+l.text;continue;}
+      if(secM&&!inKey)sec=secM[1].toUpperCase();
+      if(cur&&next!==null&&(()=>{const c=pickChain(cur.lines.flatMap(x=>x.ts));return c&&!c.partial;})()){const k=l.ts.findIndex((t,i)=>i>0&&/^\d{1,3}\.$/.test(t.t)&&t.t.replace(/\.$/,'')===String(next)&&l.ts.length-i>=5&&startRe.test(joinT(l.ts.slice(i))));
+        if(k>0){const a={...l,ts:l.ts.slice(0,k)},b={...l,ts:l.ts.slice(k),forced:1};b.ts[0].fl=true;a.text=joinT(a.ts);b.text=joinT(b.ts);b.x0=b.ts[0].x0;pg.lines.splice(li,1,a,b);l=a;}}
+      const near=l.x0<regLeft[l.reg]+pg.W*.05;
+      /* question number misread by OCR ("It." for 11., "S." for 5.) — accept it when it is the expected next number */
+      if(next!==null&&near&&!startRe.test(l.text)&&l.ts.length>1){const mm=l.ts[0].t.match(/^([0-9IlOoSZB|!ti]{1,3})[.,)]$/);
+        if(mm){const v=+mm[1].replace(/[Il|!ti]/g,'1').replace(/[Oo]/g,'0').replace(/S/g,'5').replace(/Z/g,'2').replace(/B/g,'8');if(v===next){l.ts[0]={...l.ts[0],t:v+'.'};l.text=joinT(l.ts);}}}
+      /* number lost or cut off by the scan: a "Column I … Column II" / "List I" header after a finished question starts the next one */
+      if(next!==null&&!startRe.test(l.text)&&/^\W*(Column|List)[\s\-–]*(I|1|l|\|)\b/i.test(l.text)&&(!cur||(()=>{const c=pickChain(cur.lines.flatMap(x=>x.ts));return c&&!c.partial;})())){
+        cur={kind:'q',num:String(next),sec,lines:[l],parts:[{pg,reg:l.reg,y0:l.y0,y1:l.y1}],missingNum:1};items.push(cur);next++;closeTxt();continue;}
+      /* number lost completely: a new "Statement I:" / "Assertion:" after a finished statement pair starts the next question */
+      if(cur&&next!==null&&!startRe.test(l.text)&&l.x0<regLeft[l.reg]+pg.W*.09&&/^\W*(Statement\s*[-–]?\s*(I|1|l)\s*[:.]|Assertion\s*[:.])/i.test(l.text)&&(/Reason\s*[:.]/i.test(joinT(cur.lines.flatMap(x=>x.ts)))||(joinT(cur.lines.flatMap(x=>x.ts)).match(/Statement/gi)||[]).length>=2)){
+        cur={kind:'q',num:String(next),sec,lines:[l],parts:[{pg,reg:l.reg,y0:l.y0,y1:l.y1}],missingNum:1};items.push(cur);next++;closeTxt();continue;}
+      let m=l.text.match(startRe),n=m&&+m[1];
+      if(m&&cur&&/^\s*\d\)/.test(l.text)&&n<=5){const ts=cur.lines.flatMap(x=>x.ts);if(ts.some(t=>{const k=markerOf(t);return k&&(k.fams['1']||[]).includes(String(n-1));}))m=null;}
+      if(m&&cur&&next!==null&&n!==1&&n!==next&&!(n>next&&n<=next+3)&&(()=>{const c=pickChain(cur.lines.flatMap(x=>x.ts));return c&&!c.partial;})()){const a=String(n),b=String(next);
+        const near1=a.length>=2&&a.length===b.length&&[...a].filter((c,i)=>c!==b[i]).length===1;
+        if((b.endsWith(a)&&a.length>=1&&b.length-a.length<=2)||near1){n=next;l.ts[0]={...l.ts[0],t:String(next)+'.'};l.text=joinT(l.ts);m=l.text.match(startRe)||m;}}
+      const seqOk=next===null||(n>=next&&n<=next+3);
+      const restartOk=!seqOk&&m&&(!cur||(()=>{const ts=cur.lines.flatMap(x=>x.ts),c=pickChain(ts);if(c&&!c.partial)return true;return !ts.some(t=>markerOf(t))&&/(Reason|Statement\s*(II|Il|2))\s*[:.]/i.test(joinT(ts));})());
+      if(m&&(l.forced||near)&&(seqOk||restartOk)){
+        cur={kind:'q',num:String(n),sec,lines:[l],parts:[{pg,reg:l.reg,y0:l.y0,y1:l.y1}]};items.push(cur);next=n+1;closeTxt();continue;
+      }
+      if(/^\W*Section\s*[-–:]?\s*[A-H]\s*[:.]/i.test(l.text)&&!m){items.push({kind:'h',level:1,html:tokHtml(l.ts)});cur=null;next=1;closeTxt();continue;}
+      const words=l.text.split(/\s+/).length,head=!m&&!/^\W*(codes?|options?|columns?|list|answer codes|column\s*i)\b/i.test(l.text)&&words<=9&&l.text.length<=70&&/[A-Za-z]{3}/.test(l.text)&&!markerOf(l.ts[0])&&(lineBold(l)>=.6||l.ts.every(t=>t.u||!/[A-Za-z]/.test(t.t))||((l.y1-l.y0)>1.45*lhAll&&lineBold(l)>=.3));
+      const curDone=cur&&(()=>{const ts=cur.lines.flatMap(x=>x.ts),c=pickChain(ts);if(c&&!c.partial)return true;
+        return !ts.some(t=>markerOf(t))&&/(Reason|Statement\s*(II|2))\s*:/i.test(joinT(ts));})();
+      if(head&&(!cur||curDone)){items.push({kind:'h',level:1,html:tokHtml(l.ts)});cur=null;closeTxt();continue;}
+      if(cur&&!/^\W*directions?\b/i.test(l.text)&&!(curDone&&/^\s*(read the|match|note)\b/i.test(l.text))){
+        cur.lines.push(l);const p=cur.parts[cur.parts.length-1];
+        if(p.pg===pg&&p.reg===l.reg){p.y1=Math.max(p.y1,l.y1);}else cur.parts.push({pg,reg:l.reg,y0:l.y0,y1:l.y1});
+        continue;
+      }
+      cur=null;
+      if(!txt){txt={kind:'t',html:'',lines:[]};items.push(txt);}
+      txt.lines.push(l);
+    }
+  }
+  for(let k=0;k<items.length;k++){const it=items[k];if(it.kind!=='q')continue;const sp=splitDouble(it);if(sp){items.splice(k+1,0,sp);}}
+  /* text blocks -> paragraphs: break at bullets / list markers / short (paragraph-ending) lines */
+  const out=[];
+  for(const it of items){
+    if(it.kind!=='t'){out.push(it);continue;}
+    let para=[],prev=null;const flush=()=>{if(para.length)out.push({kind:'t',html:para.map(l=>tokHtml(l.ts)).join(' ').replace(/\s+/g,' ')});para=[];};
+    for(const l of it.lines){
+      const R=l.pg.regions[l.reg],f=l.ts[0];
+      if(/^[•*¢«©●▪■»]$/.test(f.t)){f.t='•';f.rich=null;}
+      const brk=!prev||prev.pg!==l.pg||prev.reg!==l.reg||f.t==='•'||(itemStart.test(f.t)&&/[.?:!;]\s*$/.test(prev.text))||markerOf(f)||/^\d{1,2}[.)]$/.test(f.t)||((prev.x1-R.x0)<.78*(R.x1-R.x0)&&/[.?:!;]\s*$/.test(prev.text)&&!/^[a-z]/.test(f.t))||l.y0-prev.y1>1.2*(l.y1-l.y0);
+      if(brk)flush();para.push(l);prev=l;}
+    flush();
+  }
+  items=out;
+  return{items:items.filter(it=>it.kind!=='t'||plain(it.html).length>2),key,keySegs};
+}
+/* extend a figure over connected ink (thin axes, arrows, small panels, neighbouring pictures), never across real text lines */
+function growFig(pg,f,lh){
+  const G=pg.inkG;if(!G)return;const{cs,gw,gh,g}=G,blk=new Uint8Array(gw*gh);
+  const isText=l=>{const good=l.ts.filter(t=>t.conf>=60&&/[A-Za-z]{2}/.test(t.t));if(l.ts.every(t=>markerOf(t)||t.t.length<=2))return false;return good.length>=3||(good.length>=2&&l.ts.some(t=>markerOf(t)))||(l.ts.some(t=>markerOf(t))&&l.ts.some(t=>/[A-Za-z0-9]{2}/.test(t.t)&&!markerOf(t)));};
+  const TL=[];
+  for(const l of pg.lines){if(!isText(l))continue;
+    const inside=(l.x0+l.x1)/2>f.x0&&(l.x0+l.x1)/2<f.x1&&(l.y0+l.y1)/2>f.y0&&(l.y0+l.y1)/2<f.y1;if(inside)continue;TL.push(l);
+    for(const t of l.ts)for(let y=Math.max(0,t.y0/cs|0);y<=Math.min(gh-1,t.y1/cs|0);y++)for(let x=Math.max(0,t.x0/cs|0);x<=Math.min(gw-1,t.x1/cs|0);x++)blk[y*gw+x]=1;}
+  let bx0=f.x0/cs|0,by0=f.y0/cs|0,bx1=f.x1/cs|0,by1=f.y1/cs|0;
+  for(let pass=0;pass<2;pass++){const seen=new Uint8Array(gw*gh),st=[];
+  for(let y=Math.max(0,by0);y<=Math.min(gh-1,by1);y++)for(let x=Math.max(0,bx0);x<=Math.min(gw-1,bx1);x++){const k=y*gw+x;if(g[k]>=2&&!blk[k]){seen[k]=1;st.push(k);}}
+  const R2=2,maxW=pg.W*.92/cs,maxH=pg.H*.6/cs;
+  while(st.length){const k=st.pop(),x=k%gw,y=k/gw|0;
+    for(let dy=-R2;dy<=R2;dy++)for(let dx=-R2;dx<=R2;dx++){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=gw||ny>=gh)continue;const q=ny*gw+nx;if(seen[q]||blk[q]||g[q]<2)continue;
+      if(Math.max(bx1,nx)-Math.min(bx0,nx)>maxW||Math.max(by1,ny)-Math.min(by0,ny)>maxH)continue;
+      seen[q]=1;st.push(q);if(nx<bx0)bx0=nx;if(nx>bx1)bx1=nx;if(ny<by0)by0=ny;if(ny>by1)by1=ny;}}
+  /* a separate picture in the same row (e.g. second animal of a pair) */
+  let grewC=false;const fr=pg.regions.findIndex(r=>(f.x0+f.x1)/2>=r.x0&&(f.x0+f.x1)/2<r.x1&&(f.y0+f.y1)/2>=r.y0&&(f.y0+f.y1)/2<r.y1);
+  for(const c of pg.comps){const cw=c.x1-c.x0,ch=c.y1-c.y0;if(cw*ch<(bx1-bx0)*(by1-by0)*cs*cs*.1)continue;if(c.x0>=bx0*cs&&c.x1<=bx1*cs&&c.y0>=by0*cs&&c.y1<=by1*cs)continue;const ov=Math.min(c.y1,by1*cs)-Math.max(c.y0,by0*cs);
+    const gapX=c.x0>bx1*cs?c.x0-bx1*cs:bx0*cs-c.x1,lim=c.reg===fr?pg.W*.17:pg.W*.06;if(ov>ch*.6&&gapX>=-cs&&gapX<lim){bx0=Math.min(bx0,c.x0/cs|0);bx1=Math.max(bx1,c.x1/cs|0);by0=Math.min(by0,c.y0/cs|0);by1=Math.max(by1,c.y1/cs|0);grewC=true;}}
+  if(!grewC)break;}
+  f.x0=Math.max(0,bx0*cs-cs);f.y0=Math.max(0,by0*cs-cs);f.x1=Math.min(pg.W,(bx1+1)*cs+cs);f.y1=Math.min(pg.H,(by1+1)*cs+cs);
+  /* never include a sliver of a neighbouring text line */
+  for(const l of TL){if(l.x1<f.x0||l.x0>f.x1)continue;const cy=(l.y0+l.y1)/2;if(cy<(f.y0+f.y1)/2&&l.y1>f.y0&&l.y0<f.y0+lh)f.y0=l.y1+2;if(cy>(f.y0+f.y1)/2&&l.y0<f.y1&&l.y1>f.y1-lh)f.y1=l.y0-2;}
+  /* captions directly below */
+  for(const l of pg.lines){if(l.ts.length<=5&&l.x0>=f.x0-lh&&l.x1<=f.x1+lh&&l.y0>=f.y1-lh*.3&&l.y0<f.y1+lh*1.2&&!l.ts.some(t=>markerOf(t)))f.y1=Math.max(f.y1,l.y1+4);}
+}
+function partsOf(lines){const ps=[];for(const l of lines){const p=ps[ps.length-1];if(p&&p.pg===l.pg&&p.reg===l.reg){p.y0=Math.min(p.y0,l.y0);p.y1=Math.max(p.y1,l.y1);}else ps.push({pg:l.pg,reg:l.reg,y0:l.y0,y1:l.y1});}return ps;}
+function splitDouble(b){
+  /* greedy forward chain; if a second full chain follows, the block holds two questions */
+  const ts=b.lines.flatMap(l=>l.ts),isBr=t=>/^[‘'`"’,.;:]*[\(\[{|]/.test(t.t),onlyBr=ts.filter(t=>markerOf(t)&&isBr(t)).length>=4||/column|match/i.test(joinT(ts));
+  const MK=t=>onlyBr&&!isBr(t)?null:markerOf(t);
+  const fwd=from=>{for(const f in FAM){let k=0,last=-1;for(let i=from;i<ts.length;i++){const m=MK(ts[i]);if(m&&(m.fams[f]||[]).includes(FAM[f][k])){k++;last=i;if(k===4)return last;}}}return -1;};
+  const d=fwd(0);if(d<0)return null;
+  /* second set: a full A-D chain, or 3 of its later labels in order */
+  const second=(()=>{if(fwd(d+1)>=0)return true;for(const f in FAM){let k=1,n=0;for(let i=d+1;i<ts.length;i++){const m=MK(ts[i]);if(m&&(m.fams[f]||[]).includes(FAM[f][k])){k++;n++;if(k===4)break;}}if(n>=3)return true;}return false;})();
+  if(!second)return null;
+  const li=b.lines.findIndex(l=>l.ts.includes(ts[d]));if(li<0||li>=b.lines.length-1)return null;
+  const rest=b.lines.slice(li+1);b.lines=b.lines.slice(0,li+1);b.parts=partsOf(b.lines);
+  return{kind:'q',num:String(+b.num+1),sec:b.sec,lines:rest,parts:partsOf(rest),missingNum:1};
+}
+async function makeQ_OCR(b){
+  const warn=b.missingNum?['question number not read — check split']:[],ts=[];
+  b.lines.forEach(l=>l.ts.forEach((t,i)=>{t.fl=!i;ts.push(t);}));
+  /* strip question number */
+  const m0=ts[0]&&ts[0].t.match(/^(?:Q\.?)?(\d{1,3})[.):,]?(.*)$/);
+  if(m0){if(m0[2])ts[0]={...ts[0],t:m0[2],rich:null};else ts.shift();}
+  else if(ts[0]&&/^Q\.?$/i.test(ts[0].t)){ts.shift();if(ts[0]&&/^\d{1,3}[.):]?$/.test(ts[0].t))ts.shift();}
+  /* drop figure-internal tokens */
+  const figs=[];
+  for(const p of b.parts){const R=p.pg.regions[p.reg],cs=p.pg.comps.filter(c=>(c.y0+c.y1)/2>p.y0&&(c.y0+c.y1)/2<p.y1+p.pg.H*.005&&(c.reg===p.reg||(c.x0<R.x1+p.pg.W*.03&&c.x1>R.x0-p.pg.W*.03)));
+    /* grow a figure from the biggest blob, absorbing blobs that touch or nearly touch it */
+    const left=[...cs].sort((a,b)=>(b.x1-b.x0)*(b.y1-b.y0)-(a.x1-a.x0)*(a.y1-a.y0)),gap=p.pg.W*.04;
+    left.sort((a,b)=>(b.reg===p.reg)-(a.reg===p.reg));
+    while(left.length){const f={...left.shift()};if(f.reg!==p.reg)continue;let grew=true;
+      while(grew){grew=false;for(let k=left.length-1;k>=0;k--){const c=left[k];if(c.x0<f.x1+gap*1.5&&c.x1>f.x0-gap*1.5&&c.y0<f.y1+gap&&c.y1>f.y0-gap){f.x0=Math.min(f.x0,c.x0);f.y0=Math.min(f.y0,c.y0);f.x1=Math.max(f.x1,c.x1);f.y1=Math.max(f.y1,c.y1);left.splice(k,1);grew=true;}}}
+      f.pg=p.pg;f.x0=Math.max(0,f.x0);f.x1=Math.min(p.pg.W,f.x1);
+      if(f.reg!==p.reg&&!(f.x0<R.x1&&f.x1>R.x0))continue;
+      if((f.x1-f.x0)*(f.y1-f.y0)>p.pg.W*p.pg.H*.006&&f.y1-f.y0>p.pg.H*.03&&f.x1-f.x0>p.pg.W*.05){
+        /* short label lines ("Flying squirrel", "(2)") right under or over the drawing belong to it */
+        const lh=med(b.lines.map(l=>l.y1-l.y0))||20;
+        for(const l of b.lines){if(l.pg!==p.pg||l.reg!==p.reg)continue;const nw=l.ts.length,cx0=l.x0,cx1=l.x1;
+          if(nw<=5&&cx0>=f.x0-lh&&cx1<=f.x1+lh&&!l.ts.some(t=>markerOf(t))&&l.y0>=f.y1-lh*.3&&l.y0<f.y1+lh*1.3){f.y1=Math.max(f.y1,l.y1+4);}}
+        growFig(p.pg,f,lh);
+        /* banners / rules: very flat and wide, or crossing a "Section" heading */
+        if((f.y1-f.y0<p.pg.H*.04&&f.x1-f.x0>p.pg.W*.45)||f.y1-f.y0<lh*2.5)continue;
+        if(p.pg.lines.some(l=>/^\W*Section\s*[A-H]\b/i.test(l.text)&&l.y0<f.y1&&l.y1>f.y0))continue;
+        /* mostly real words inside -> it is text (a banner, a table), not a drawing */
+        const wa=p.pg.lines.flatMap(l=>l.ts).filter(t=>t.conf>=60&&/[A-Za-z]{3}/.test(t.t)&&(t.x0+t.x1)/2>f.x0&&(t.x0+t.x1)/2<f.x1&&(t.y0+t.y1)/2>f.y0&&(t.y0+t.y1)/2<f.y1).reduce((s,t)=>s+(t.x1-t.x0)*(t.y1-t.y0),0);
+        if(wa<(f.x1-f.x0)*(f.y1-f.y0)*.3)figs.push(f);}}}
+  const junkSet=new Set();{let run=[];const flush=()=>{const lhJ=med(b.lines.map(l=>l.y1-l.y0))||20;if(run.length&&(run.some(l=>/section|questions/i.test(l.text))||Math.max(...run.map(l=>l.y1))-Math.min(...run.map(l=>l.y0))<lhJ*2.5)){run=[];return;}if(run.length>=2||(run.length===1&&run[0].ts.length>=3&&med(run[0].ts.map(t=>t.conf))<45)){const pg=run[0].pg,R=pg.regions[run[0].reg];
+      const f={pg,x0:Math.max(R.x0,Math.min(...run.map(l=>l.x0))-10),y0:Math.min(...run.map(l=>l.y0))-10,x1:Math.min(R.x1,Math.max(...run.map(l=>l.x1))+10),y1:Math.max(...run.map(l=>l.y1))+10};
+      for(const g of figs.filter(g=>g.pg===pg&&g.x0<f.x1&&g.x1>f.x0&&g.y0<f.y1+pg.H*.02&&g.y1>f.y0-pg.H*.02)){f.x0=Math.min(f.x0,g.x0);f.y0=Math.min(f.y0,g.y0);f.x1=Math.max(f.x1,g.x1);f.y1=Math.max(f.y1,g.y1);figs.splice(figs.indexOf(g),1);}
+      figs.push(f);run.forEach(l=>l.ts.forEach(t=>junkSet.add(t)));}run=[];};
+    b.lines.forEach((l,k)=>{const j=k>0&&!l.ts.some(t=>markerOf(t))&&!l.ts.every(t=>/^[\(\[]?([ivxIVX]{1,4}|[a-eA-E]|[1-5]|[PQRS])[\.\)\]]?$/.test(t.t))&&med(l.ts.map(t=>t.conf))<50;if(j&&run.length&&run[run.length-1].pg!==l.pg)flush();if(j)run.push(l);else flush();});flush();}
+  const inF=t=>figs.some(f=>f.pg===t.pg&&(t.x0+t.x1)/2>f.x0&&(t.x0+t.x1)/2<f.x1&&(t.y0+t.y1)/2>f.y0&&(t.y0+t.y1)/2<f.y1);
+  /* drop words that are labels inside a figure, but never whole text lines or option markers */
+  const lineIn=new Map();b.lines.forEach(l=>{const n=l.ts.filter(inF).length;lineIn.set(l,n/l.ts.length);});
+  const lineOf=new Map();b.lines.forEach(l=>l.ts.forEach(t=>lineOf.set(t,l)));
+  const T=ts.filter(t=>!junkSet.has(t)&&!(inF(t)&&!markerOf(t)&&(lineIn.get(lineOf.get(t))??1)>=.6&&(lineOf.get(t)?.ts.length??1)<6));
+  /* exam / source tags such as "CBSE AIPMT 2012", "Odisha JEE 2009" -> tag */
+  let tag='';
+  for(let i=0;i<T.length;i++){if(!EXAM.test(T[i].t))continue;let j=i;while(j<T.length&&j<i+6&&!/^(19|20)\d{2}\)?$/.test(T[j].t))j++;
+    if(j<T.length&&j<i+6&&/^(19|20)\d{2}\)?$/.test(T[j].t)){let a=i;while(a>0&&i-a<2&&/^[A-Z&]{2,}$|^J&K$|^[A-Z][a-z]+$/.test(T[a-1].t)&&T[a-1].pg===T[i].pg&&Math.abs(T[a-1].y0-T[i].y0)<20&&!markerOf(T[a-1])&&/^(Odisha|Karnataka|Kerala|Haryana|Punjab|Manipal|Uttarakhand|Gujarat|Bihar|Assam|J&K|CBSE|WB|MP|AP|UP)$/.test(T[a-1].t))a--;
+      tag=(tag?tag+', ':'')+T.slice(a,j+1).map(t=>t.t).join(' ').replace(/[\[\]()]/g,'');T.splice(a,j+1-a);i=a-1;}}
+  const ch=pickChain(T);let stemT=T,opts=[],perRow=0;
+  if(ch){
+    stemT=T.slice(0,ch.chain[0].i);
+    ch.chain.forEach((c,k)=>{const end=k+1<ch.chain.length?ch.chain[k+1].i:T.length,mt=T[c.i],rest=c.m.rest.trim(),body=T.slice(c.i+1,end);
+      const label=mt.t.slice(0,mt.t.length-c.m.rest.length).trim().replace(/[©@]/g,x=>x==='©'?(ch.f==='A'?'C':'c'):'a').replace(/^\|/,'(').replace(/[|l1]$/,')').replace(/^\((.)[|l1]$/,'($1)');
+      const lab=/^[\(\[{]/.test(label)?'('+FAM[ch.f][k]+')':FAM[ch.f][k]+label.slice(-1);
+      const bt=rest?[{...mt,t:rest,rich:null,fl:false},...body]:body;
+      opts.push({label:lab,html:tokHtml(bt),toks:bt,mt,bold:bt.length?bt.filter(t=>t.b).length/bt.length:0,lb:mt.b?1:0,line:mt.y0,pg:mt.pg});});
+    const rows={};opts.forEach(o=>{const k=o.pg.no+':'+Math.round(o.line/20);rows[k]=(rows[k]||0)+1;});perRow=Math.max(...Object.values(rows));
+    if(ch.partial)warn.push(ch.chain.length+' options found');
+  }else if(!/assertion|statement\s*(I|1)\b/i.test(plain(tokHtml(stemT))))warn.push('options not detected — type them below');
+  /* stem -> paragraphs + real tables (Column I / Column II …); a last line like "i ii iii iv" is the header of an option grid */
+  const SL=[];for(const t of stemT){const l=lineOf.get(t),last=SL[SL.length-1];if(last&&last.l===l)last.ts.push(t);else SL.push({l,ts:[t]});}
+  const codeTok=t=>/^[\(\[]?([ivxIVX]{1,4}|[a-eA-E]|[1-5]|[PQRS])[\.\)\]]?$/.test(t.t);
+  const optCodes=opts.length>=2&&opts.every(o=>{const w=plain(o.html).split(/\s+/).filter(Boolean);return w.length>=2&&w.length<=6&&w.every(x=>/^[\(\[]?([ivxIVX]{1,4}|[a-eA-E]|[1-5]|[PQRS])[\.,\)\]]?$/.test(x));});
+  let grid=null;
+  const codeLike=x=>/^[ivxlIoO1|]{1,6}$/.test(x)||/^[a-eA-E1-5]{1,2}$/.test(x)||x.length<=3;
+  if(opts.length>=2&&(optCodes||opts.every(o=>o.toks.length&&o.toks.length<=8&&o.toks.every(t=>codeLike(t.t.replace(/[^A-Za-z0-9|]/g,'')))))){
+    const hl=SL[SL.length-1];
+    /* header by position: code letters just above the first option row, to the right of its label (OCR may have merged them into a table row) */
+    const o0=opts[0].mt,lh0=o0.y1-o0.y0,hT=stemT.filter(t=>t.pg===o0.pg&&codeTok(t)&&t.y1<=o0.y0+lh0*.3&&t.y0>=o0.y0-lh0*2.8&&t.x0>o0.x1&&t.x0<o0.x1+o0.pg.W*.45).sort((a,b)=>a.x0-b.x0);
+    if(hT.length>=2&&hT.length<=6&&!(hl&&hl.ts.length>=2&&hl.ts.every(codeTok)&&hl.ts.length>=hT.length)){
+      grid={head:hT.map(t=>t.t.replace(/[^A-Za-z0-9]/g,'')),headToks:hT};const hs=new Set(hT);SL.forEach(r=>{r.ts=r.ts.filter(t=>!hs.has(t));});for(let k=SL.length-1;k>=0;k--)if(!SL[k].ts.length)SL.splice(k,1);}
+    else if(hl&&hl.ts.length>=2&&hl.ts.length<=6&&hl.ts.every(codeTok)){grid={head:hl.ts.map(t=>t.t.replace(/[^A-Za-z0-9]/g,'')),headToks:hl.ts};SL.pop();}
+    else if(optCodes||(/column|match/i.test(joinT(stemT))&&opts.length>=3&&opts.every(o=>o.toks.length>=1&&o.toks.every(t=>t.t.replace(/[^A-Za-z0-9]/g,'').length<=4))&&opts.filter(o=>o.toks.length>=2).length>=2))grid={head:null};
+  }
+  if(grid&&POOL.ws.length&&REOCR)await regrid(grid,opts);
+  if(grid)opts.forEach(o=>{if(o.cells)o.html=o.cells.map(esc).join(' ');});
+  if(grid&&grid.head&&!grid.headToks&&!opts.some(o=>o.cells))grid.head=null;
+  if(grid)opts.forEach((o,k)=>{const c=plain(o.html).split(/\s+/).filter(Boolean);if(c.length>=3&&new Set(c).size<c.length)warn.push(`option ${o.label}: repeated value in grid — check`);});
+  /* "1-r, 2-p, 3-s, 4-q" options are permutations of the Column II labels: repair one misread code from the label that is missing */
+  if(!grid&&opts.length>=3&&/column|list|match/i.test(joinT(stemT))){
+    const P=/([0-9IlA-Da-d|])\s*[-–—=~]\s*([A-Za-z0-9¢©|\]]{1,4})/g,ok=()=>{const r=opts.map(o=>[...plain(o.html).matchAll(P)].length);return r.every(x=>x>=3&&x===r[0]);};
+    if(!ok()&&opts.some(o=>/\d\s*[-–—=~]/.test(plain(o.html)))&&POOL.ws.length&&REOCR)await rereadPairs(opts);
+    fixPairs(opts,warn);}
+  const parts=stemParts(SL,b.lines[0].pg.W);
+  let stem=parts.filter(p=>p.type==='p').map(p=>p.html).join(' ');
+  if(!tag){const tm=plain(stem).match(/\[([^\]]{3,40})\]\s*$/);const lp=parts.filter(p=>p.type==='p').pop();if(tm&&lp){tag=tm[1];lp.html=lp.html.replace(/\s*\[[^\]]{3,40}\]\s*$/,'');}}
+  if(!parts.length)parts.push({type:'p',html:''});
+  /* answer = the single bold option */
+  let ans=null;const bo=opts.map((o,k)=>o.bold>=.6||o.lb?k:-1).filter(k=>k>=0);
+  if(bo.length===1&&opts.length>=3&&plain(stem).length&&lineBoldT(stemT)<.5)ans=bo[0];
+  const conf=med(T.filter(t=>t.t.length>1).map(t=>t.conf));
+  if(conf<60)warn.push('unclear print — please check the text');
+  if(/[∫∑∏∂∇]/.test(plain(stem)))warn.push('maths — check, or switch to image');
+  if(parts.some(p=>p.type==='tbl'))warn.push('table rebuilt — check the cells');
+  for(const f of figs){const c=await cropBox(f.pg,[f.x0,f.y0,f.x1,f.y1]);if(c)parts.push({type:'fig',c,use:true,pg:f.pg,box:[f.x0,f.y0,f.x1,f.y1]});}
+  const src=b.parts.map(p=>{const R=p.pg.regions[p.reg];return{pg:p.pg,box:[R.x0-4,p.y0-8,R.x1+4,Math.max(p.y1,...figs.filter(f=>f.pg===p.pg).map(f=>f.y1))+8]};});
+  return{kind:'q',num:b.num,tag,parts,opts:opts.map(o=>({label:o.label,html:o.html})),perRow,ans,mode:'text',src,warn,grid:grid?{head:grid.head}:null,sec:b.sec||''};
+}
+async function rereadPairs(opts){
+  await Promise.all(opts.map(async o=>{const ts=[o.mt,...o.toks],pg=o.mt.pg,lh=o.mt.y1-o.mt.y0,R=pg.regions[o.mt.reg]||{x1:pg.W};
+    const x0=o.mt.x1+2,x1=Math.min(R.x1,Math.max(...ts.map(t=>t.x1))+lh*2),y0=Math.min(...ts.map(t=>t.y0))-lh*.3,y1=Math.max(...ts.map(t=>t.y1))+lh*.3;
+    const c0=await cropBox(pg,[x0,y0,x1,y1],false);if(!c0)return;const sc=Math.max(1,Math.min(3,80/Math.max(8,y1-y0))),c=mk(c0.width*sc,c0.height*sc),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(c0,0,0,c.width,c.height);
+    let cc=c;try{const a=deskew(c);if(Math.abs(a)>=.4)cc=rotateC(c,a);}catch(e){}
+    const d=await recog(cc,'7','0123456789abcdepqrsivABCDEPQRS,-– ');const t=(d.lines||[]).map(l=>l.text).join(' ').trim();
+    if((t.match(/[1-5]/g)||[]).length>=2)o.html=esc(t);}));
+}
+function fixPairs(opts,warn){
+  /* options like "1 – r, 2 – p, 3 – s, 4 – q": read the right-hand codes in order, then repair one unreadable code from the missing label */
+  const fam=[['p','q','r','s','t'],['a','b','c','d','e'],['1','2','3','4','5']];
+  const txt=opts.map(o=>plain(o.html).toLowerCase().replace(/[¢©]/g,'c').replace(/[|\]!]/g,'1').replace(/\bl\b|(?<=^|[\s,(])l(?=\s*[-–—=~])/g,'1'));
+  if(txt.filter(t=>(t.match(/[1-5]\s*[-–—=~]/g)||[]).length>=2).length<Math.min(3,opts.length))return;
+  /* which label family the right-hand side uses */
+  const hits=fam.map(f=>txt.reduce((s,t)=>s+[...t.matchAll(/[-–—=~]\s*([a-z0-9])/g)].filter(m=>f.includes(m[1])).length,0));
+  const fi=hits.indexOf(Math.max(...hits)),F=fam[fi];
+  const n=Math.max(3,Math.min(5,Math.max(...txt.map(t=>Math.max(0,...[...t.matchAll(/([1-5])\s*[-–—=~]/g)].map(m=>+m[1]))))));
+  const al=F.slice(0,n);
+  opts.forEach((o,k)=>{
+    const t=txt[k],r=[];let pos=0;
+    for(let i=1;i<=n;i++){
+      let p=t.indexOf(String(i),pos);if(p<0)p=pos;
+      /* the code is the first allowed label after the number (skip the number itself and the dash) */
+      let q=p+1,v='';while(q<t.length){const ch=t[q];if(fi===2?(/[1-5]/.test(ch)&&q>p+1&&!/[-–—=~,\s]/.test(t[q-1])===false):F.includes(ch)){v=ch;break;}if(ch===','&&q>p+1)break;q++;}
+      if(fi===2){const m=t.slice(p+1).match(/[-–—=~]\s*([1-5])/);v=m?m[1]:'';q=m?p+1+m.index+m[0].length-1:q;}
+      r.push(al.includes(v)?v:'?');pos=Math.max(q+1,p+1);
+    }
+    const seen={};r.forEach((v,i)=>{if(v!=='?'){if(seen[v]!=null){r[i]='?';}else seen[v]=i;}});
+    const miss=al.filter(a=>!r.includes(a)),qn=r.filter(v=>v==='?').length;
+    if(qn===1&&miss.length===1)r[r.indexOf('?')]=miss[0];
+    if(r.includes('?'))warn.push(`option ${o.label}: unclear code — check`);
+    if(r.filter(v=>v!=='?').length>=n-1)o.html=r.map((v,i)=>(i+1)+' – '+v).join(', ');
+  });
+}
+/* split stem lines into paragraphs and tables */
+const rowMark=/^(\(?[ivxIVX]{1,4}[.),;:]|\(?[a-eA-E][.),;:]|\(?[1-9][0-9]?[.),;:]|[PQRSpqrs][.),;:])$/;
+function stemParts(SL,W){
+  const brk=t=>t.fl&&itemStart.test(t.t);
+  const allG=SL.flatMap(r=>r.ts.slice(1).map((t,i)=>t.x0-r.ts[i].x1)).filter(g=>g>0),mgA=pct(allG,.25)||8;
+  for(const r of SL){const lh=med(r.ts.map(t=>t.y1-t.y0))||10;r.cells=[];let c=null;
+    r.ts.forEach((t,i)=>{if(!c||t.x0-r.ts[i-1].x1>Math.max(1.0*lh,W*.012,2.4*mgA)){c={x0:t.x0,x1:t.x1,ts:[]};r.cells.push(c);}c.ts.push(t);c.x1=t.x1;});}
+  const parts=[];let buf=[];
+  const flushP=()=>{if(buf.length){const ts=buf.flatMap(r=>r.ts);ts.forEach((t,i)=>{if(i&&t.fl&&!brk(t))t.fl=t.fl;});parts.push({type:'p',html:tokHtml(ts,brk)});}buf=[];};
+  let i=0;
+  while(i<SL.length){
+    if(SL[i].cells.length<2){buf.push(SL[i]);i++;continue;}
+    /* extend the run: multi-cell lines, plus wrapped single-cell lines inside / at the end of the table */
+    let j=i+1;const left=SL[i].cells[0].x0;
+    while(j<SL.length){const r=SL[j];if(r.cells.length>=2){j++;continue;}
+      const inner=j+1<SL.length&&SL[j+1].cells.length>=2,indented=r.cells[0].x0>left+W*.025&&r.ts.length<=4;
+      if(inner||indented){j++;continue;}break;}
+    const run=SL.slice(i,j),multi=run.filter(r=>r.cells.length>=2);
+    /* a table needs a second column that lines up in at least two rows */
+    const aligned=multi.some((r,a)=>r.cells.slice(1).some(c=>multi.some((q,b)=>b!==a&&q.cells.slice(1).some(d=>Math.abs(d.x0-c.x0)<W*.025))));
+    if(multi.length<2||!aligned){buf.push(SL[i]);i++;continue;}
+    flushP();parts.push(buildTable(run,W));i=j;
+  }
+  flushP();return parts;
+}
+function buildTable(run,W){
+  const tol=W*.03,xs=run.flatMap(r=>r.cells.map(c=>c.x0)).sort((a,b)=>a-b),anch=[];
+  for(const x of xs){if(!anch.length||x-anch[anch.length-1].s>tol)anch.push({s:x,v:[x]});else anch[anch.length-1].v.push(x);}
+  let A=anch.filter(a=>a.v.length>=2||anch.length<=3).map(a=>med(a.v));if(A.length<2)A=anch.map(a=>med(a.v));A=A.slice(0,8);
+  const col=x=>{let k=0,d=1e9;A.forEach((a,i)=>{const e=Math.abs(a-x)+(x<a-tol?tol:0);if(e<d){d=e;k=i;}});return k;};
+  const marked=run.slice(1).filter(r=>rowMark.test(r.cells[0].ts[0].t)||r.cells.some(c=>rowMark.test(c.ts[0].t))).length>=Math.max(1,(run.length-1)*.4);
+  const rows=[];
+  for(const r of run){
+    const cells=Array(A.length).fill(null).map(()=>[]);r.cells.forEach(c=>cells[col(c.x0)].push(...c.ts));
+    const firstMarked=r.cells.some(c=>rowMark.test(c.ts[0].t));
+    const header=!rows.length||(!marked)||/column|list|structure|function/i.test(joinT(r.ts))&&!firstMarked;
+    if(marked&&rows.length&&!firstMarked&&!/column|list/i.test(joinT(r.ts))&&rows[rows.length-1].body){const pr=rows[rows.length-1].cells;cells.forEach((c,k)=>pr[k].push(...c));continue;}
+    rows.push({cells,body:firstMarked||!marked});
+  }
+  /* fill a row label OCR lost on a shaded row: a, _, c -> b (per label column) */
+  const SEQ={a:'abcdefgh',A:'ABCDEFGH',n:'123456789',r:['i','ii','iii','iv','v','vi','vii','viii'],p:'pqrstu'};
+  for(let k=0;k<A.length;k++){const labs=rows.map(r=>r.cells[k][0]&&rowMark.test(r.cells[k][0].t)?r.cells[k][0].t.replace(/[^A-Za-z0-9]/g,''):null);
+    const body=rows.filter(r=>r.body).length;if(labs.filter(Boolean).length<Math.max(2,body*.5))continue;
+    const first=labs.find(Boolean),fam=/^[ivx]+$/.test(first)&&first!=='i'||labs.filter(x=>x&&/^[ivx]+$/.test(x)).length>=2?'r':/^[a-h]$/.test(first)?'a':/^[A-H]$/.test(first)?'A':/^\d+$/.test(first)?'n':/^[p-u]$/.test(first)?'p':null;if(!fam)continue;
+    const seq=[...SEQ[fam]];
+    rows.forEach((r,i)=>{if(labs[i]||!r.body&&i===0)return;const prv=labs.slice(0,i).reverse().find(Boolean),nxt=labs.slice(i+1).find(Boolean),pi=prv?seq.indexOf(prv):-1,ni=nxt?seq.indexOf(nxt):-1;
+      const want=pi>=0?seq[pi+1]:ni>0?seq[ni-1]:null;if(want&&(ni<0||seq.indexOf(want)<ni)&&r.cells.some(c=>c.length)){const ref=r.cells.find(c=>c.length)[0];r.cells[k].unshift({...ref,t:want+(fam==='r'||fam==='a'||fam==='A'||fam==='p'?'.':'.'),rich:null,b:0,i:0,u:0,glue:0});labs[i]=want;}});}
+  const keep=A.map((_,k)=>rows.some(r=>r.cells[k].length));
+  const out=rows.map(r=>r.cells.filter((_,k)=>keep[k]).map(c=>{
+    c=c.filter(t=>!/^[|¦!]+$/.test(t.t)).map((t,i)=>{if(i===0&&rowMark.test(t.t))return{...t,t:t.t.replace(/[,;:]$/,'.'),rich:null};if(i===0&&/^[|¦]/.test(t.t))return{...t,t:t.t.replace(/^[|¦]+/,''),rich:null};return t;});
+    return tokHtml(c);}));
+  const hdr=rows.length>1&&!rows[0].body&&/column|list|structure|function/i.test(plain(out[0].join(' ')));
+  return{type:'tbl',rows:out,header:hdr};
+}
+/* number of i-dots in a cell crop (small blobs above the letters) */
+function countDots(c){
+  const W=c.width,H=c.height,d=c.getContext('2d').getImageData(0,0,W,H).data,on=new Uint8Array(W*H),lab=new Int32Array(W*H),bl=[];
+  for(let i=0;i<W*H;i++)on[i]=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)<140?1:0;
+  let n=0;for(let s=0;s<W*H;s++){if(!on[s]||lab[s])continue;n++;const st=[s];lab[s]=n;const b={x0:W,y0:H,x1:0,y1:0,a:0};
+    while(st.length){const p=st.pop(),x=p%W,y=p/W|0;b.a++;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;
+      for(const q of[p-1,p+1,p-W,p+W])if(q>=0&&q<W*H&&on[q]&&!lab[q]&&Math.abs((q%W)-x)<=1){lab[q]=n;st.push(q);}}
+    if(b.a>=3)bl.push(b);}
+  if(!bl.length)return 0;const big=bl.filter(b=>b.y1-b.y0>H*.18),th=big.length?Math.max(...big.map(b=>b.y1-b.y0)):0,top=big.length?Math.min(...big.map(b=>b.y0)):H;
+  /* dots: small, roughly square, sitting above the stems */
+  return bl.filter(b=>{const h=b.y1-b.y0+1,w=b.x1-b.x0+1;return h<th*.4&&w<th*.5&&h<=w*2.2&&w<=h*2.2&&b.y1<=top+th*.25;}).length;
+}
+/* re-read each cell of an option grid ("(1) d c a b") one character group at a time */
+async function regrid(grid,opts){
+  let cx;
+  { /* cell columns from the ink of the option rows (a header that OCR only half-read cannot be trusted) */
+    const pg=opts[0].mt.pg,x0=Math.max(...opts.map(o=>o.mt.x1))+4,y0=Math.min(...opts.map(o=>o.mt.y0)),y1=Math.max(...opts.map(o=>o.mt.y1)),R=pg.regions[opts[0].mt.reg]||{x1:pg.W},x1=Math.min(pg.W,R.x1);
+    if(x1-x0<20)return;const c0=await pageCanvas(pg),d=c0.getContext('2d').getImageData(Math.round(x0),Math.round(y0),Math.round(x1-x0),Math.round(y1-y0)),w0=d.width,prof=new Float32Array(w0);
+    for(let y=0;y<d.height;y++)for(let x=0;x<w0;x++){const i=(y*w0+x)*4;if(d.data[i]*.3+d.data[i+1]*.59+d.data[i+2]*.11<130)prof[x]++;}
+    const lh=opts[0].mt.y1-opts[0].mt.y0,segs=[];let st=-1,gap=0;
+    for(let x=0;x<=w0;x++){const on=x<w0&&prof[x]>=2;if(on){if(st<0)st=x;gap=0;}else if(st>=0&&++gap>lh*.55){segs.push([st,x-gap]);st=-1;gap=0;}}
+    cx=segs.filter(g=>g[1]-g[0]>2).map(g=>x0+(g[0]+g[1])/2);
+    if(grid.headToks&&grid.headToks.length===cx.length)cx=grid.headToks.map(t=>(t.x0+t.x1)/2);
+    else if(cx.length<2||cx.length>6){if(!grid.headToks)return;cx=grid.headToks.map(t=>(t.x0+t.x1)/2);}
+    if(!grid.head||grid.head.length!==cx.length){const romanH=grid.head&&grid.head.some(h=>/^[ivx]+$/i.test(h)&&h.length>1||/^(i|v)$/.test(h));grid.head=(romanH?['i','ii','iii','iv','v','vi']:grid.head&&grid.head.some(h=>/^[A-E]$/.test(h))?['A','B','C','D','E','F']:['a','b','c','d','e','f']).slice(0,cx.length);}}
+  const gap=Math.min(...cx.slice(1).map((x,i)=>x-cx[i])),w=Math.max(20,gap*.9);
+  /* the cells hold Column-II labels: roman numerals, letters or digits — read each cell with only those characters allowed */
+  const toks=opts.flatMap(o=>o.toks.map(t=>t.t.replace(/[^A-Za-z0-9|]/g,''))).filter(Boolean);
+  const roman=toks.filter(t=>/^[ivxlIL1|]+$/.test(t)&&/[ivIL]/.test(t)).length>=toks.length*.5||(grid.head&&grid.head.every(h=>/^[a-eA-E]$/.test(h))&&!toks.some(t=>/^[1-5]$/.test(t)));
+  const digits=!roman&&toks.filter(t=>/^[1-5]$/.test(t)).length>=toks.length*.5;
+  const wl=roman?'ivx':digits?'12345':'abcde',psm=roman?'8':'10';
+  for(const o of opts){
+    const ref=o.toks.length?o.toks:[o.mt];const y0=Math.min(o.mt.y0,...ref.map(t=>t.y0)),y1=Math.max(o.mt.y1,...ref.map(t=>t.y1)),h=y1-y0,pg=o.mt.pg;
+    const cells=[];
+    for(let k=0;k<cx.length;k++){
+      const exist=o.toks.filter(t=>Math.abs((t.x0+t.x1)/2-cx[k])<w/2).map(t=>t.t).join('').replace(/[^A-Za-z0-9]/g,'');
+      let txt='';
+      try{const c0=await cropBox(pg,[cx[k]-w/2,y0-h*.2,cx[k]+w/2,y1+h*.2],false);if(c0){const t0=trimWhite(c0,Math.round(h*.35)),sc=Math.max(1,Math.min(4,100/Math.max(8,h))),c=mk(t0.width*sc,t0.height*sc),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(t0,0,0,c.width,c.height);
+        const d=await ocrWith(WORKER,c,psm,wl);txt=(d.lines||[]).flatMap(l=>l.words||[]).map(w=>w.text).join('').replace(/[^A-Za-z0-9]/g,'');
+        if(!txt&&psm==='10'){const d2=await ocrWith(WORKER,c,'8',wl);txt=(d2.lines||[]).flatMap(l=>l.words||[]).map(w=>w.text).join('').replace(/[^A-Za-z0-9]/g,'');}}}catch(e){}
+      if(!txt&&digits){try{const c0=await cropBox(pg,[cx[k]-w/2,y0-h*.1,cx[k]+w/2,y1+h*.1],true);if(c0&&c0.width<c0.height*.75&&c0.height>h*.4)txt='1';}catch(e){}}
+      if(!txt||txt.length>4)txt=roman?exist.replace(/[lI1|]/g,'i').replace(/[^ivx]/g,''):exist;
+      if(roman){try{const c0=await cropBox(pg,[cx[k]-w/2,y0-h*.2,cx[k]+w/2,y1+h*.2],false);const nI=c0?countDots(c0):0;
+        if(/^(v|iv|vi|x|ix|xi)$/.test(txt)){/* OCR saw a v/x numeral: keep it */}
+        else if(/v/.test(txt)){txt=nI===0?'v':txt.indexOf('v')===0?'vi':'iv';}
+        else if(nI>=1&&nI<=3)txt='i'.repeat(nI);}catch(e){}
+        if(!/^(i|ii|iii|iv|v|vi)$/.test(txt))txt=txt.replace(/[^iv]/g,'').slice(0,3)||txt;}
+      if(!roman&&txt.length>1)txt=txt[0];
+      if(!roman&&!digits&&/[A-E]/.test(txt))txt=txt.toLowerCase();
+      cells.push(txt||'?');
+    }
+    o.cells=cells;
+  }
+}
+
+const EXAM=/^(AIIMS|AIPMT|NEET|JIPMER|AFMC|CET|JEE|AMU|PMT|DUMET|BHU|EAMCET|CPMT|MHT-?CET|KCET|COMEDK|AMU|Manipal|CMC|UPCPMT|RPMT|MPPMT|BVP|Odisha|Karnataka|Kerala|CBSE)$/;
+const lineBoldT=ts=>{const a=ts.filter(t=>/[A-Za-z]/.test(t.t));return a.length?a.filter(t=>t.b).length/a.length:0;};
+
+/* =====================================================================
+   AI engine (Claude vision, tool-use JSON)
+   ===================================================================== */
+const PROMPT=`You transcribe printed exam pages (Indian NEET / MHT-CET / JEE MCQ books, theory notes) into structured blocks by calling the emit_page tool. Fidelity to the print is the goal.
+
+READING ORDER: follow the page columns — the whole first (left) column top to bottom, then the next column, and so on. Full-width elements (chapter titles, wide tables, figures) appear at their vertical position. If the page is sent as two overlapping halves (top, then bottom), transcribe lines in the overlap only once.
+
+IGNORE: running headers/footers, page numbers, publisher logos, diagonal or faint watermarks (website names etc.), scanner marks, fingers, and handwriting (except a tick/circle that marks an answer).
+
+INLINE MARKUP for every html field:
+- <b>…</b>, <i>…</i>, <u>…</u> exactly where the print is bold / italic / underlined (bold headings, italic scientific names like <i>Dioscorea</i>, underlined words).
+- <sup>…</sup> and <sub>…</sub> for raised/lowered characters: H<sub>2</sub>O, CO<sub>2</sub>, Ca<sup>2+</sup>, 10<sup>−3</sup>, mm<sup>−3</sup>, G<sub>1</sub> phase, 2n, x<sup>2</sup>, <sup>14</sup>C.
+- Real Unicode characters for symbols: α β γ δ Δ λ μ π σ Ω Å ° × ÷ ± − → ← ⇌ ↑ ↓ ≡ ≠ ≤ ≥ ≈ ∝ ∞ √ ′ ″ · ✓. A triple bond in base pairs is ≡ (A = T, C ≡ G).
+- <m>LaTeX</m> ONLY for genuine two-dimensional maths that plain text cannot show: fractions \\frac{a}{b}, roots \\sqrt{x}, integrals, sums, limits, matrices, stacked expressions, e.g. <m>\\frac{1}{2}mv^{2}</m>, <m>\\sqrt{\\frac{GM}{R}}</m>. Never for simple formulas, units or chemical formulas (use sup/sub).
+- <br> for a meaningful line break inside one paragraph. Escape a literal <, > or & as &lt; &gt; &amp;.
+Transcribe text EXACTLY as printed (spelling, numbering, capitalisation, punctuation). Do not correct, complete, summarise, solve or translate. Unreadable word → [?].
+
+BLOCK TYPES:
+- heading: section / topic / question-type headings ("Nucleic Acids", "Topic 8.3: An Overview of Cell", "Assertion & Reason Questions"). level 1 = chapter/section, 2 = sub-topic. Put the styling in html too (e.g. <b><u>Enzymes</u></b>).
+- text: any other prose — directions/instructions, option keys shared by a section, passages, theory paragraphs, bullet points (start the html with "• "), numbered notes.
+- question: a numbered question.
+  num = number as printed (digits only).
+  parts = the question body in order: {html} for each paragraph (the stem; each statement "I. …", "(i) …", "Assertion: …", "Reason: …" as its own part), {table} for tables (match-the-columns etc.: rows = array of rows, each an array of cell html; header=true if the first row is a header row; a picture inside a cell → write "[figure]" in that cell and add a separate figure part), {figure} for each diagram/picture/structure/graph that belongs to the question.
+  options = [{label, html}] with the label exactly as printed including brackets: "(A)", "(a)", "(1)", "a.", "A)". Match-the-column answer codes such as "i – a, ii – c, iii – d" go in the option html.
+  options_per_row = how many options are printed side by side on one line in the source (1, 2 or 4).
+  grid_head = for match-the-column questions whose options are a code grid (a header row such as "i ii iii iv" or "A B C D" and rows "(1) d c a b"): the header labels as an array; each option html is then just the codes separated by single spaces ("d c a b").
+  Statement-based and assertion–reason questions: every statement, Assertion, Reason, Column heading and list item must be transcribed in full as its own part — never skip text because options are shared in a Directions block.
+  tag = an exam/source tag printed with the question (e.g. "Odisha JEE 2009", "AIIMS 2015", "NCERT Exemplar"), without brackets; never repeat it in the stem.
+  answer = label of the correct option ONLY if the page itself marks it (tick, circle, highlight, bold/coloured option, or an answer printed beside the question). Otherwise omit it. Never guess or solve.
+  box = rough bounding box of the whole question (number to last option).
+- figure: a diagram that is not inside a question (theory pages), with caption html.
+- table: a table that is not inside a question.
+- continuation: if the page STARTS with the remainder of a question begun on the previous page (e.g. only its last options), emit that remainder FIRST as a continuation block (parts / options) — not as a new question.
+- answer_key: an "Answers"/"Answer key" section: pairs = [[question number, answer label], …].
+
+BOUNDING BOXES: {img, box:[x0,y0,x1,y1]} where img is 1 for the first image and 2 for the second, and the box is in that image's coordinates scaled to 0–1000 (x from the left edge, y from the top edge). A figure box must tightly enclose the drawing and its labels, nothing else.`;
+const STR={type:'string'},PART={type:'object',properties:{html:STR,table:{type:'object',properties:{rows:{type:'array',items:{type:'array',items:STR}},header:{type:'boolean'}}},figure:{type:'object',properties:{img:{type:'integer'},box:{type:'array',items:{type:'number'}},caption:STR}}}};
+const BOX={type:'object',properties:{img:{type:'integer'},box:{type:'array',items:{type:'number'}}}};
+const TOOL={name:'emit_page',description:'Return the full structured transcription of the page.',input_schema:{type:'object',required:['blocks'],properties:{blocks:{type:'array',items:{type:'object',required:['type'],properties:{
+  type:{type:'string',enum:['heading','text','question','figure','table','continuation','answer_key']},level:{type:'integer'},html:STR,num:STR,tag:STR,
+  parts:{type:'array',items:PART},options:{type:'array',items:{type:'object',properties:{label:STR,html:STR},required:['label','html']}},options_per_row:{type:'integer'},grid_head:{type:'array',items:STR},answer:STR,box:BOX,
+  figure:BOX,caption:STR,table:{type:'object',properties:{rows:{type:'array',items:{type:'array',items:STR}},header:{type:'boolean'}}},pairs:{type:'array',items:{type:'array',items:STR}}}}}}}};
+let USAGE={i:0,o:0};
+function aiImages(pg,split){
+  const c=pg.c,N=normGray(c),gc=mk(pg.W,pg.H),x=gc.getContext('2d'),im=x.createImageData(pg.W,pg.H),d=im.data;
+  for(let j=0,i=0;j<pg.W*pg.H;j++,i+=4){const v=Math.max(0,Math.min(255,(N[j]-40)*255/195));d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
+  x.putImageData(im,0,0);
+  const parts=split?[[0,Math.round(pg.H*.56)],[Math.round(pg.H*.44),pg.H]]:[[0,pg.H]];
+  return parts.map(([a,b])=>{const h=b-a,s=Math.min(1,1568/Math.max(pg.W,h),Math.sqrt(1.15e6/(pg.W*h))),o=mk(pg.W*s,h*s);
+    o.getContext('2d').drawImage(gc,0,a,pg.W,h,0,0,o.width,o.height);return{y0:a,y1:b,data:o.toDataURL('image/jpeg',.88).split(',')[1]};});
+}
+async function callClaude(body,key){
+  for(let a=0;a<5;a++){
+    let r;try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});}
+    catch(e){if(a<4){await sleep(3000*2**a);continue;}throw new Error('Network error calling the API: '+e.message);}
+    if(r.ok)return r.json();
+    const t=await r.text();
+    if([429,500,502,503,504,529].includes(r.status)&&a<4){await sleep((+r.headers.get('retry-after')||0)*1000||3000*2**a);continue;}
+    let msg=t;try{msg=JSON.parse(t).error.message;}catch(e){}
+    throw new Error(`API ${r.status}: ${msg}`.slice(0,400));
+  }
+}
+async function aiPage(pg,key,model,split,prevNum){
+  const imgs=aiImages(pg,split);
+  const content=[{type:'text',text:`Page ${pg.no}.`+(split?' Image 1 is the top part of the page, image 2 the bottom part (they overlap by about 12%).':'')+(prevNum?` The previous page ended with question ${prevNum}.`:'')}];
+  imgs.forEach((m,k)=>{content.push({type:'text',text:`Image ${k+1}:`});content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:m.data}});});
+  content.push({type:'text',text:'Transcribe this page now by calling emit_page.'});
+  const res=await callClaude({model,max_tokens:16000,system:PROMPT,tools:[TOOL],tool_choice:{type:'tool',name:'emit_page'},messages:[{role:'user',content}]},key);
+  USAGE.i+=res.usage?.input_tokens||0;USAGE.o+=res.usage?.output_tokens||0;
+  const tu=(res.content||[]).find(c=>c.type==='tool_use');
+  if(!tu||!tu.input||!Array.isArray(tu.input.blocks))throw new Error('page '+pg.no+': the model returned no transcription');
+  return{blocks:tu.input.blocks,imgs:imgs.map(m=>({y0:m.y0,y1:m.y1})),truncated:res.stop_reason==='max_tokens'};
+}
+const boxToPage=(pg,imgs,b)=>{if(!b||!Array.isArray(b.box)||b.box.length<4)return null;const im=imgs[Math.max(0,Math.min(imgs.length-1,(b.img||1)-1))],h=im.y1-im.y0;
+  const[x0,y0,x1,y1]=b.box.map(Number);if(![x0,y0,x1,y1].every(isFinite)||x1<=x0||y1<=y0)return null;
+  return[x0/1000*pg.W,im.y0+y0/1000*h,x1/1000*pg.W,im.y0+y1/1000*h];};
+const padBox=(b,pg,p)=>[b[0]-pg.W*p,b[1]-pg.W*p,b[2]+pg.W*p,b[3]+pg.W*p];
+let AISEC={q:'',key:'',inKey:false};
+async function aiBlocksToItems(pg,r,items,key){
+  const tbl=t=>t&&Array.isArray(t.rows)?{type:'tbl',rows:t.rows.map(row=>(Array.isArray(row)?row:[row]).map(String)),header:!!t.header}:null;
+  const mkParts=async ps=>{const out=[];for(const p of ps||[]){
+    if(p.html)out.push({type:'p',html:p.html});
+    const t=tbl(p.table);if(t)out.push(t);
+    if(p.figure){const bx=boxToPage(pg,r.imgs,p.figure);if(bx){const c=await cropBox(pg,padBox(bx,pg,.012));if(c)out.push({type:'fig',c,use:true,pg,box:padBox(bx,pg,.012),caption:p.figure.caption||''});}}}
+    return out;};
+  for(const b of r.blocks){
+    const ty=b.type;
+    if(ty==='heading'){items.push({kind:'h',level:b.level||1,html:b.html||''});const sm=plain(b.html).match(/^\W*Section\s*[-–:]?\s*([A-H])\b/i);if(/answer\s*key|answers/i.test(plain(b.html)))AISEC.inKey=true;if(sm){if(AISEC.inKey)AISEC.key=sm[1].toUpperCase();else AISEC.q=sm[1].toUpperCase();}}
+    else if(ty==='text'){if(b.html)items.push({kind:'t',html:b.html});}
+    else if(ty==='answer_key'){const sc=(String(b.html||'').match(/Section\s*([A-H])/i)||[])[1]||AISEC.key;key.push({sec:(sc||'').toUpperCase(),pairs:(b.pairs||[]).map(p=>[String(p[0]),String(p[1])])});}
+    else if(ty==='table'){const t=tbl(b.table);if(t)items.push({kind:'tb',...t});}
+    else if(ty==='figure'){const bx=boxToPage(pg,r.imgs,b.figure||b.box);if(bx){const c=await cropBox(pg,padBox(bx,pg,.012));if(c)items.push({kind:'f',c,pg,box:padBox(bx,pg,.012),caption:b.caption||b.html||''});}}
+    else if(ty==='question'||ty==='continuation'){
+      const parts=await mkParts(b.parts);if(!b.parts&&b.html)parts.push({type:'p',html:b.html});
+      const opts=(b.options||[]).map(o=>({label:String(o.label||'').trim(),html:o.html||''}));
+      const prev=[...items].reverse().find(x=>x.kind==='q');
+      if(ty==='continuation'&&prev){prev.parts.push(...parts);prev.opts.push(...opts);if(b.answer&&prev.ans==null)prev.ansLabel=b.answer;const bx=boxToPage(pg,r.imgs,b.box);if(bx)prev.src.push({pg,box:padBox(bx,pg,.01)});continue;}
+      const bx=boxToPage(pg,r.imgs,b.box);
+      const q={kind:'q',grid:Array.isArray(b.grid_head)&&b.grid_head.length?{head:b.grid_head.map(String)}:null,sec:AISEC.q,num:String(b.num||'').replace(/\D/g,'')||'?',tag:b.tag||'',parts,opts,perRow:b.options_per_row||0,ans:null,ansLabel:b.answer||null,mode:'text',src:bx?[{pg,box:padBox(bx,pg,.01)}]:[],warn:ty==='continuation'?['continues from a page that was not uploaded']:[]};
+      items.push(q);
+    }
+  }
+}
+const normLab=s=>String(s||'').replace(/[^A-Za-z0-9]/g,'').toLowerCase();
+
+/* =====================================================================
+   answer key
+   ===================================================================== */
+function keyPairs(t){return[...String(t).matchAll(/(\d{1,3})\s*[.,]\s*\(?\s*([1-4IlaA-dD])\s*\)/g)].map(m=>[m[1],/[Il]/.test(m[2])?'1':m[2]]);}
+/* answer key: segments (per section, numbering restarts) are matched to the question sections in order */
+function applyKey(txt,segs){
+  const manual=$('akey').value;const ms=[...manual.matchAll(/(\d{1,3})\s*[-–.):]?\s*\(?([a-dA-D1-4])\)?(?![A-Za-z0-9])/g)].map(x=>[x[1],x[2]]);
+  const m=[...txt.matchAll(/answer\s*key|answers?\b|ans\.?|उत्तर/gi)].pop(),src=m?txt.slice(m.index+m[0].length):'';
+  const extra=keyPairs(src);
+  segs=(segs||[]).filter(g=>g.pairs.length);if(extra.length)segs.push({sec:'',pairs:extra});
+  const Q=ITEMS.filter(q=>q.kind==='q');
+  /* question segments: a new one starts when the section changes or numbering restarts */
+  const qs=[];let prev=null;
+  for(const q of Q){const n=+q.num;let g=qs[qs.length-1];if(!g||g.sec!==(q.sec||'')||(prev!=null&&n<prev-5))qs.push(g={sec:q.sec||'',qs:[]});g.qs.push(q);prev=n;}
+  const used=new Set();
+  qs.forEach((g,gi)=>{
+    let k=g.sec?segs.findIndex((s,i)=>!used.has(i)&&s.sec===g.sec):-1;
+    if(k<0&&g.sec)k=segs.findIndex(s=>s.sec===g.sec&&g.qs.some(q=>s.pairs.some(p=>+p[0]===+q.num)));
+    if(k<0)k=segs.findIndex((s,i)=>!used.has(i)&&!s.sec&&g.qs.some(q=>s.pairs.some(p=>+p[0]===+q.num)));
+    if(k<0&&segs.length===qs.length)k=gi;
+    const pairs=k>=0?segs[k].pairs:[];if(k>=0)used.add(k);
+    for(const q of g.qs){
+      if(q.ans==null&&q.ansLabel){const j=q.opts.findIndex(o=>normLab(o.label)===normLab(q.ansLabel));if(j>=0)q.ans=j;}
+      if(q.ans!=null)continue;
+      const h=[...ms].reverse().find(p=>+p[0]===+q.num)||[...pairs].reverse().find(p=>+p[0]===+q.num);if(!h)continue;
+      const a=normLab(h[1]);let j=q.opts.findIndex(o=>normLab(o.label)===a);
+      if(j<0&&/^[a-e]$/.test(a))j=a.charCodeAt(0)-97;if(j<0&&/^[1-5]$/.test(a))j=+a-1;
+      if(j>=0&&j<Math.max(4,q.opts.length))q.ans=j;
+    }
+  });
+}
+
+/* =====================================================================
+   convert
+   ===================================================================== */
+$('go').onclick=async()=>{
+  const fs=$('f').files;if(!fs.length)return st('Choose images or PDFs first.');
+  saveSettings();STOP=false;ITEMS=[];PAGES=[];USAGE={i:0,o:0};$('out').innerHTML='';$('dl').classList.add('hidden');$('tb').classList.add('hidden');
+  const eng=engine(),range=parseRange($('range').value),key=$('key').value.trim();
+  if(eng==='ai'&&!key)return st('Paste your Anthropic API key first (or switch to Offline OCR).');
+  $('go').disabled=true;$('stop').classList.remove('hidden');
+  let worker=null;const errs=[];
+  try{
+    st('Reading files…',0);
+    let total=0;for(const f of fs){if(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name)){try{const p=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;total+=p.numPages;p.destroy();}catch(e){total++;}}else total++;}
+    if(range)total=Math.min(total,range.size);
+    if(eng==='ocr'){
+      const det=$('detStyle').checked;let done=0;const T0=Date.now();
+      for await(const pg of pageStream(fs,range)){
+        if(STOP)break;
+        REOCR=$('reocr').checked;if(!PAGES.length)KEYCONT=false;
+        if(!POOL.ws.length&&pg.kind!=='digital'){const n=Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1));st(`Loading OCR engine (${n} parallel worker${n>1?'s':''})…`);await POOL.init($('lang').value.split('+'),n);worker=POOL;}
+        st(`Page ${pg.no}: ${pg.kind==='digital'?'reading text layer':'OCR'}…`,done/total);
+        await ocrPage(pg,worker,det);
+        try{pg.blob=await toBlob(pg.c);}catch(e){pg.blob=null;}const oldC=pg.c;pg.c=null;pg.tc=null;oldC.width=oldC.height=0;PAGES.push(pg);done++;
+        const el=(Date.now()-T0)/1000,eta=done<total?Math.round(el/done*(total-done)):0;st(`Page ${pg.no} done — ${Math.round(el)} s so far`+(eta?`, about ${eta>90?Math.round(eta/60)+' min':eta+' s'} left`:''),done/total);
+      }
+      if(!PAGES.length)throw new Error('No pages could be read.');
+      const{items,key:kt,keySegs}=buildItemsOCR(PAGES,$('dropHF').checked);WORKER=worker;
+      st('Building questions…');
+      {let qi=0;const nq=items.filter(x=>x.kind==='q').length;for(const it of items){if(it.kind==='q'){ITEMS.push(await makeQ_OCR(it));if(++qi%10===0)st(`Building questions… ${qi}/${nq}`);}else ITEMS.push(it);}}
+      applyKey(kt,keySegs);
+    }else{
+      const model=$('model').value,split=$('hiDet').checked,par=Math.max(1,Math.min(6,+$('par').value||3)),results=[],running=new Set();let done=0;
+      const run=async(pg,idx)=>{
+        try{results[idx]={pg,r:await aiPage(pg,key,model,split,null)};}
+        catch(e){results[idx]={pg,err:e.message};errs.push(e.message);if(/API 40[13]/.test(e.message))STOP=true;}
+        finally{pg.blob=await toBlob(pg.c);pg.c=null;done++;st(`AI read ${done}/${total} pages… (${USAGE.i.toLocaleString()} in / ${USAGE.o.toLocaleString()} out tokens)`,done/total);}
+      };
+      let idx=0;
+      for await(const pg of pageStream(fs,range)){
+        if(STOP)break;PAGES.push(pg);const p=run(pg,idx++);running.add(p);p.finally(()=>running.delete(p));
+        st(`Sending page ${pg.no} to ${model}…`,done/total);
+        while(running.size>=par)await Promise.race(running);
+      }
+      await Promise.all(running);
+      const kp=[];AISEC={q:'',key:'',inKey:false};
+      for(const x of results){if(!x)continue;
+        if(x.err){ITEMS.push({kind:'t',html:`<b>[Page ${x.pg.no} could not be read: ${esc(x.err)}]</b>`});continue;}
+        await aiBlocksToItems(x.pg,x.r,ITEMS,kp);
+        if(x.r.truncated)ITEMS.push({kind:'t',html:`<b>[Page ${x.pg.no} was too long and may be cut off — convert it again on its own]</b>`});}
+      ITEMS.forEach(q=>{if(q.kind!=='q')return;if(q.opts.length<2)q.warn.push('options missing');if(q.opts.length>5)q.warn.push(q.opts.length+' options');});
+      applyKey('',kp);
+    }
+    ITEMS.forEach(q=>{if(q.kind==='q'&&q.ans==null)q.warn.push('no answer');});
+    for(const q of ITEMS)if(q.kind==='q'&&q.mode==='img')await qImg(q);
+    const Q=ITEMS.filter(q=>q.kind==='q');
+    st(`Done: ${Q.length} questions, ${Q.reduce((s,q)=>s+q.parts.filter(p=>p.type==='fig').length,0)} figures, ${Q.filter(q=>q.mode==='img').length} as images, ${Q.filter(q=>q.ans!=null).length} answers`+(eng==='ai'?`, ${USAGE.i.toLocaleString()} input + ${USAGE.o.toLocaleString()} output tokens`:'')+(errs.length?` — ${errs.length} page error(s): ${errs[0]}`:'')+'. Review below, fix anything flagged, then download.',1);
+    render();
+  }catch(e){st('Error: '+e.message);console.error(e);}
+  finally{WORKER=null;await POOL.end();$('go').disabled=false;$('stop').classList.add('hidden');}
+};
+$('stop').onclick=()=>{STOP=true;st('Stopping after the current page…');};
+
+async function qImg(q){
+  if(q.img||!q.src||!q.src.length)return q.img;
+  const cs=[];for(const s of q.src)cs.push(await cropBox(s.pg,s.box,true));
+  q.img=stackC(cs);return q.img;
+}
+const durl=c=>c?(c._u||(c._u=c.toDataURL('image/jpeg',.85))):'';
+
+/* =====================================================================
+   review UI
+   ===================================================================== */
+const SYMS='α β γ δ Δ λ μ π σ Ω Å ° × ÷ ± − → ⇌ ≡ ≠ ≤ ≥ ≈ √ ∞ ∝ ↑ ↓'.split(' ');
+$('syms').innerHTML=SYMS.map(s=>`<button data-s="${s}">${s}</button>`).join('');
+const ce=(f,h,cls='')=>`<div class="ce ${cls}" contenteditable="true" data-f="${f}">${h||''}</div>`;
+function partHtml(p,j){
+  if(p.type==='p')return`<div class="flex gap-1 items-start mt-1">${ce('p'+j,p.html,'flex-1')}<button data-a="delpart" data-j="${j}" class="text-xs text-gray-400" title="remove paragraph">✕</button></div>`;
+  if(p.type==='tbl')return`<div class="mt-1 overflow-x-auto"><table class="qt">${p.rows.map((r,ri)=>`<tr class="${ri===0&&p.header?'hd':''}">${r.map((c,ci)=>`<td contenteditable="true" data-f="c${j}_${ri}_${ci}">${c}</td>`).join('')}</tr>`).join('')}</table>
+    <div class="text-xs flex gap-2 mt-1"><label><input type="checkbox" data-f="th${j}" ${p.header?'checked':''}> header row</label><button data-a="addrow" data-j="${j}" class="text-blue-600">+ row</button><button data-a="delpart" data-j="${j}" class="text-red-600">remove table</button></div></div>`;
+  if(p.type==='fig')return`<div class="mt-2 flex gap-2 items-start"><img src="${durl(p.c)}" class="max-h-48 border bg-white">
+    <div class="text-xs space-y-1"><label class="block"><input type="checkbox" data-f="use${j}" ${p.use?'checked':''}> include figure</label>
+    <button data-a="crop" data-j="${j}" class="block text-blue-600">adjust crop</button><button data-a="delpart" data-j="${j}" class="block text-red-600">remove</button></div></div>`;
+  return'';
+}
+function card(it,i){
+  const head=(t,extra='')=>`<div class="flex flex-wrap gap-2 items-center text-sm mb-1">${t}${extra}<button data-a="del" class="ml-auto text-red-600 text-xs">remove</button></div>`;
+  if(it.kind==='h')return`<div class="bg-white rounded-xl shadow p-3 border-l-4 border-indigo-400" data-i="${i}">${head('<span class="text-xs font-semibold text-indigo-700">HEADING</span>')}${ce('html',it.html,'font-bold')}</div>`;
+  if(it.kind==='t')return`<div class="bg-white rounded-xl shadow p-3 border-l-4 border-gray-300" data-i="${i}">${head('<span class="text-xs font-semibold text-gray-500">TEXT / DIRECTIONS</span>')}${ce('html',it.html)}</div>`;
+  if(it.kind==='f')return`<div class="bg-white rounded-xl shadow p-3" data-i="${i}">${head('<span class="text-xs font-semibold text-gray-500">FIGURE</span>')}${partHtml({type:'fig',c:it.c,use:it.use!==false},'F')}${ce('caption',it.caption||'','mt-1')}</div>`;
+  if(it.kind==='tb')return`<div class="bg-white rounded-xl shadow p-3" data-i="${i}">${head('<span class="text-xs font-semibold text-gray-500">TABLE</span>')}${partHtml({type:'tbl',rows:it.rows,header:it.header},'T')}</div>`;
+  const q=it,labs=q.opts.map(o=>o.label||'?');
+  const sel=`<select data-f="ans" class="border rounded p-1"><option value="">Answer: —</option>${labs.map((l,j)=>`<option value="${j}"${q.ans===j?' selected':''}>Answer: ${esc(l)}</option>`).join('')}</select>`;
+  const mode=`<select data-f="mode" class="border rounded p-1"><option value="text"${q.mode==='text'?' selected':''}>Text</option><option value="img"${q.mode==='img'?' selected':''}${q.src&&q.src.length?'':' disabled'}>Question as image</option></select>`;
+  const body=q.mode==='text'
+    ?q.parts.map(partHtml).join('')+`<div class="text-xs flex gap-3 mt-1"><button data-a="addp" class="text-blue-600">+ paragraph</button><button data-a="addfig" class="text-blue-600">+ figure from page</button><button data-a="addtbl" class="text-blue-600">+ table</button>
+      <input data-f="tag" value="${esc(q.tag)}" placeholder="source tag (e.g. AIIMS 2015)" class="border rounded px-1 w-48">
+      <label>option grid <input type="checkbox" data-f="isgrid" ${q.grid?'checked':''}></label>${q.grid?`<input data-f="ghead" value="${esc((q.grid.head||[]).join(' '))}" placeholder="grid columns e.g. i ii iii iv" class="border rounded px-1 w-36">`:''}</div>
+      <div class="grid sm:grid-cols-2 gap-2 mt-2">${q.opts.map((o,j)=>`<div class="flex gap-1 items-center"><input data-f="l${j}" value="${esc(o.label)}" class="w-12 border rounded p-1 text-sm text-center">${ce('o'+j,o.html,'flex-1')}</div>`).join('')}</div>
+      <div class="text-xs mt-1 flex gap-3"><button data-a="addopt" class="text-blue-600">+ option</button>${q.opts.length?'<button data-a="delopt" class="text-red-600">− last option</button>':''}</div>`
+    :`<img src="${durl(q.img)}" class="max-w-full border bg-white">`;
+  return`<div class="bg-white rounded-xl shadow p-3" data-i="${i}">${head(`<b>Q</b><input data-f="num" value="${esc(q.num)}" class="w-14 border rounded p-1">`,mode+sel+q.warn.map(w=>`<span class="chip">${esc(w)}</span>`).join(''))}${body}</div>`;
+}
+function render(){
+  $('out').innerHTML=ITEMS.map(card).join('');
+  $('dl').classList.toggle('hidden',!ITEMS.length);$('tb').classList.toggle('hidden',!ITEMS.length);
+}
+function rerender(i){const el=$('out').querySelector(`[data-i="${i}"]`);if(el)el.outerHTML=card(ITEMS[i],i);}
+function readField(e){
+  const t=e.target.closest('[data-f]');if(!t)return null;const box=t.closest('[data-i]');if(!box)return null;
+  return{t,f:t.dataset.f,i:+box.dataset.i,it:ITEMS[+box.dataset.i]};
+}
+$('out').addEventListener('input',e=>{
+  const r=readField(e);if(!r)return;const{t,f,it}=r;
+  if(f==='html')it.html=t.innerHTML;else if(f==='caption')it.caption=t.innerHTML;
+  else if(f==='num')it.num=t.value;else if(f==='tag')it.tag=t.value;
+  else if(f==='ghead'){it.grid=it.grid||{};it.grid.head=t.value.split(/\s+/).filter(Boolean);}
+  else if(/^p\d+$/.test(f))it.parts[+f.slice(1)].html=t.innerHTML;
+  else if(/^o\d+$/.test(f))it.opts[+f.slice(1)].html=t.innerHTML;
+  else if(/^l\d+$/.test(f))it.opts[+f.slice(1)].label=t.value;
+  else if(/^c/.test(f)){const[j,ri,ci]=f.slice(1).split('_');const p=j==='T'?it:it.parts[+j];p.rows[+ri][+ci]=t.innerHTML;}
+});
+$('out').addEventListener('change',async e=>{
+  const r=readField(e);if(!r)return;const{t,f,i,it}=r;
+  if(f==='ans')it.ans=t.value===''?null:+t.value;
+  else if(f==='isgrid'){it.grid=t.checked?(it.grid||{head:[]}):null;rerender(i);}
+  else if(f==='mode'){it.mode=t.value;if(it.mode==='img')await qImg(it);rerender(i);}
+  else if(/^use/.test(f)){const j=f.slice(3);if(j==='F')it.use=t.checked;else it.parts[+j].use=t.checked;}
+  else if(/^th/.test(f)){const j=f.slice(2);(j==='T'?it:it.parts[+j]).header=t.checked;rerender(i);}
+});
+$('out').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;const box=b.closest('[data-i]'),i=+box.dataset.i,it=ITEMS[i],a=b.dataset.a,j=b.dataset.j;
+  if(a==='del'){ITEMS.splice(i,1);render();return;}
+  if(a==='delpart'){if(j==='T'||j==='F'){ITEMS.splice(i,1);render();return;}it.parts.splice(+j,1);}
+  else if(a==='addp')it.parts.push({type:'p',html:''});
+  else if(a==='addtbl')it.parts.push({type:'tbl',rows:[['',''],['','']],header:false});
+  else if(a==='addrow'){const p=j==='T'?it:it.parts[+j];p.rows.push(p.rows[0].map(()=>''));}
+  else if(a==='addopt'){const n=it.opts.length,l0=it.opts[0]?it.opts[0].label:'(A)';it.opts.push({label:l0.replace(/[A-Za-z0-9]/,c=>String.fromCharCode(c.charCodeAt(0)+n)),html:''});}
+  else if(a==='delopt'){it.opts.pop();if(it.ans>=it.opts.length)it.ans=null;}
+  else if(a==='crop'||a==='addfig'){
+    const p=a==='crop'?(j==='F'?it:it.parts[+j]):null,pg=p&&p.pg?p.pg:(it.src&&it.src[0]?it.src[0].pg:PAGES[0]);
+    const res=await cropUI(pg,p&&p.box?p.box:(it.src&&it.src[0]?it.src[0].box:null));if(!res)return;
+    const c=await cropBox(res.pg,res.box,true);if(!c)return;
+    if(p){p.c=c;p.box=res.box;p.pg=res.pg;p.use=true;}else it.parts.push({type:'fig',c,use:true,pg:res.pg,box:res.box});
+  }
+  rerender(i);
+});
+/* toolbar */
+document.querySelector('#tb').addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault();});
+document.querySelector('#tb').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.s){document.execCommand('insertText',false,b.dataset.s);return;}
+  const c=b.dataset.c;if(!c)return;
+  if(c==='math'){const s=window.getSelection().toString();document.execCommand('insertHTML',false,'<m>'+esc(s||'\\frac{a}{b}')+'</m>&#8203;');}
+  else document.execCommand(c,false,null);
+  const el=document.activeElement;if(el&&el.isContentEditable)el.dispatchEvent(new Event('input',{bubbles:true}));
+});
+
+/* crop modal */
+let CROP=null;
+function cropUI(pg,box){
+  return new Promise(async res=>{
+    const M=$('cropM'),C=$('cropC'),x=C.getContext('2d');let cur=PAGES.indexOf(pg);if(cur<0)cur=0;let sel=box?[...box]:null,page=PAGES[cur],img=null,s=1;
+    const draw=()=>{x.drawImage(img,0,0,C.width,C.height);if(sel){x.fillStyle='rgba(37,99,235,.15)';x.strokeStyle='#2563eb';x.lineWidth=2;const r=[sel[0]*s,sel[1]*s,(sel[2]-sel[0])*s,(sel[3]-sel[1])*s];x.fillRect(...r);x.strokeRect(...r);}};
+    const load=async()=>{page=PAGES[cur];img=await pageCanvas(page);s=Math.min(1,(Math.min(window.innerWidth*.9,1000))/page.W,(window.innerHeight*.8)/page.H);C.width=page.W*s;C.height=page.H*s;$('cropPg').textContent=`page ${page.no}`;draw();};
+    let drag=null;
+    C.onmousedown=e=>{const r=C.getBoundingClientRect(),k=C.width/r.width;drag=[(e.clientX-r.left)*k/s,(e.clientY-r.top)*k/s];sel=[...drag,...drag];};
+    C.onmousemove=e=>{if(!drag)return;const r=C.getBoundingClientRect(),k=C.width/r.width,p=[(e.clientX-r.left)*k/s,(e.clientY-r.top)*k/s];sel=[Math.min(drag[0],p[0]),Math.min(drag[1],p[1]),Math.max(drag[0],p[0]),Math.max(drag[1],p[1])];draw();};
+    C.onmouseup=()=>{drag=null;};
+    $('cropPrev').onclick=()=>{if(cur>0){cur--;sel=null;load();}};$('cropNext').onclick=()=>{if(cur<PAGES.length-1){cur++;sel=null;load();}};
+    const close=v=>{M.classList.add('hidden');res(v);};
+    $('cropOk').onclick=()=>close(sel&&sel[2]-sel[0]>5&&sel[3]-sel[1]>5?{pg:page,box:sel}:null);$('cropX').onclick=()=>close(null);
+    M.classList.remove('hidden');await load();
+  });
+}
+
+/* =====================================================================
+   Word export
+   ===================================================================== */
+const SYM={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',vartheta:'ϑ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',varphi:'φ',chi:'χ',psi:'ψ',omega:'ω',
+  Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',times:'×',cdot:'·',div:'÷',pm:'±',mp:'∓',leq:'≤',le:'≤',geq:'≥',ge:'≥',neq:'≠',ne:'≠',approx:'≈',equiv:'≡',sim:'∼',simeq:'≃',propto:'∝',infty:'∞',
+  rightarrow:'→',to:'→',leftarrow:'←',gets:'←',Rightarrow:'⇒',Leftarrow:'⇐',leftrightarrow:'↔',Leftrightarrow:'⇔',rightleftharpoons:'⇌',longrightarrow:'⟶',uparrow:'↑',downarrow:'↓',partial:'∂',nabla:'∇',degree:'°',circ:'°',angle:'∠',perp:'⊥',parallel:'∥',
+  therefore:'∴',because:'∵',in:'∈',notin:'∉',subset:'⊂',supset:'⊃',cup:'∪',cap:'∩',forall:'∀',exists:'∃',prime:'′',ldots:'…',cdots:'⋯',dots:'…',AA:'Å',hbar:'ℏ',ell:'ℓ',sum:'∑',int:'∫',oint:'∮',prod:'∏',
+  quad:'  ',qquad:'    ',',':' ',';':' ',':':' ','!':'',' ':' ','%':'%','{':'{','}':'}','#':'#','&':'&','_':'_','$':'$','|':'‖',
+  log:'log',ln:'ln',sin:'sin',cos:'cos',tan:'tan',cot:'cot',sec:'sec',csc:'cosec',exp:'exp',lim:'lim',max:'max',min:'min',det:'det'};
+function latex(s){
+  const D=docx,R=t=>new D.MathRun(t);let i=0;s=String(s||'');
+  const ws=()=>{while(s[i]===' ')i++;};
+  const cmd=()=>{i++;if(/[A-Za-z]/.test(s[i]||'')){let n='';while(/[A-Za-z]/.test(s[i]||''))n+=s[i++];return n;}return s[i++]||'';};
+  const raw=()=>{ws();if(s[i]!=='{')return s[i++]||'';i++;let d=0,a=i;while(i<s.length&&!(s[i]==='}'&&d===0)){if(s[i]==='{')d++;if(s[i]==='}')d--;i++;}const t=s.slice(a,i);i++;return t;};
+  const arg=()=>{ws();if(s[i]==='{'){i++;const r=seq('}');i++;return r;}if(s[i]==='\\')return fromCmd(cmd());const c=s[i++];return c==null?[]:[R(c)];};
+  const opt=()=>{ws();if(s[i]!=='[')return null;i++;let d=0,a=i;while(i<s.length&&!(s[i]===']'&&d===0)){if(s[i]==='{')d++;if(s[i]==='}')d--;i++;}const t=s.slice(a,i);i++;return latex(t);};
+  const scr=(b,sp,sb)=>sp&&sb?new D.MathSubSuperScript({children:b,superScript:sp,subScript:sb}):sp?new D.MathSuperScript({children:b,superScript:sp}):new D.MathSubScript({children:b,subScript:sb});
+  function fromCmd(n){
+    if(/^[dt]?frac$/.test(n)){const a=arg(),b=arg();return[new D.MathFraction({numerator:a,denominator:b})];}
+    if(n==='sqrt'){const d=opt(),a=arg();return[d?new D.MathRadical({children:a,degree:d}):new D.MathRadical({children:a})];}
+    if(/^(text|mathrm|textrm|mathbf|textbf|mathit|textit|operatorname|mbox|mathsf)$/.test(n))return[R(raw())];
+    if(/^(left|right|big|Big|bigg|Bigg|bigl|bigr|Bigl|Bigr)$/.test(n)){ws();if(s[i]==='\\'){const m=cmd();return[R(SYM[m]??m)];}const c=s[i++];return c==='.'||c==null?[]:[R(c)];}
+    if(/^(overline|bar|vec|hat|dot|ddot|tilde|underline|overrightarrow|mathbb|mathcal|boldsymbol)$/.test(n)){const a=arg();return n==='vec'||n==='overrightarrow'?[...a,R('⃗')]:a;}
+    if(n==='\\')return[R(' ')];
+    if(n==='ce'){return latex(raw().replace(/(\d+)/g,'_{$1}'));}
+    return[R(SYM[n]??n)];
+  }
+  function seq(end){
+    const at=[];
+    while(i<s.length&&s[i]!==end){
+      const c=s[i];
+      if(c==='^'||c==='_'){i++;let sp=null,sb=null;if(c==='^')sp=arg();else sb=arg();ws();if(s[i]==='^'&&!sp){i++;sp=arg();}else if(s[i]==='_'&&!sb){i++;sb=arg();}
+        const b=at.pop();at.push({n:[scr(b?b.n:[R('')],sp,sb)]});continue;}
+      if(c==='{'){i++;const g=seq('}');i++;at.push({n:g});continue;}
+      if(c==='\\'){at.push({n:fromCmd(cmd())});continue;}
+      if(c===' '||c==='$'){i++;continue;}
+      if(/[0-9.]/.test(c)){let t='';while(/[0-9.]/.test(s[i]||''))t+=s[i++];at.push({n:[R(t)],p:t});continue;}
+      i++;at.push({n:[R(c)],p:c});
+    }
+    const out=[];let buf='';for(const a of at){if(a.p!=null)buf+=a.p;else{if(buf){out.push(R(buf));buf='';}out.push(...a.n);}}
+    if(buf)out.push(R(buf));return out;
+  }
+  try{return seq(undefined);}catch(e){return[R(s)];}
+}
+/* html (b/i/u/sup/sub/m/br) -> docx runs */
+function runs(html,base={}){
+  const D=docx,out=[],doc=new DOMParser().parseFromString('<body>'+(html||'')+'</body>','text/html');
+  const text=(t,s)=>{t=t.replace(/[\u00a0\u200b]/g,m=>m==='\u200b'?'':' ').replace(/\s+/g,' ');if(!t)return;
+    t.split(/(\^\{[^}]*\}|_\{[^}]*\})/).forEach(x=>{if(!x)return;const m=x.match(/^([\^_])\{([^}]*)\}$/);
+      if(m)out.push(new D.TextRun({...s,text:m[2],[m[1]==='^'?'superScript':'subScript']:true}));else out.push(new D.TextRun({...s,text:x}));});};
+  const walk=(n,s)=>{for(const c of n.childNodes){
+    if(c.nodeType===3){text(c.nodeValue,s);continue;}if(c.nodeType!==1)continue;
+    const tg=c.tagName.toLowerCase();
+    if(tg==='br'){out.push(new D.TextRun({...s,text:'',break:1}));continue;}
+    if(tg==='m'){const m=latex(c.textContent);out.push(new D.Math({children:m}));continue;}
+    if((tg==='div'||tg==='p')&&out.length)out.push(new D.TextRun({...s,text:'',break:1}));
+    const s2={...s},sy=c.style||{};
+    if(tg==='b'||tg==='strong'||sy.fontWeight==='bold'||+sy.fontWeight>=600)s2.bold=true;
+    if(tg==='i'||tg==='em'||sy.fontStyle==='italic')s2.italics=true;
+    if(tg==='u'||/underline/.test(sy.textDecoration||''))s2.underline={};
+    if(tg==='sup'||sy.verticalAlign==='super'){s2.superScript=true;delete s2.subScript;}
+    if(tg==='sub'||sy.verticalAlign==='sub'){s2.subScript=true;delete s2.superScript;}
+    walk(c,s2);}};
+  walk(doc.body,base);
+  /* trim leading/trailing spaces */
+  return out;
+}
+/* split html at <br>, closing and re-opening the styles that span the break */
+function splitBr(html){
+  const doc=new DOMParser().parseFromString('<body>'+(html||'')+'</body>','text/html'),segs=[''],stack=[];
+  const open=c=>`<${c.tagName.toLowerCase()}${[...c.attributes].map(a=>` ${a.name}="${esc(a.value)}"`).join('')}>`;
+  const walk=n=>{for(const c of n.childNodes){
+    if(c.nodeType===3){segs[segs.length-1]+=esc(c.nodeValue);continue;}if(c.nodeType!==1)continue;const tg=c.tagName.toLowerCase();
+    if(tg==='br'||((tg==='div'||tg==='p')&&segs[segs.length-1])){segs[segs.length-1]+=stack.map(x=>`</${x.t}>`).reverse().join('');segs.push(stack.map(x=>x.o).join(''));if(tg==='br')continue;}
+    if(tg==='m'){segs[segs.length-1]+='<m>'+esc(c.textContent)+'</m>';continue;}
+    const o=open(c);stack.push({t:tg,o});segs[segs.length-1]+=o;walk(c);stack.pop();segs[segs.length-1]+=`</${tg}>`;}};
+  walk(doc.body);return segs;
+}
+const dispLabel=(lab,k,mode)=>{if(mode==='asis')return lab||'('+'ABCDEFGH'[k]+')';const L=mode.includes('A')?'ABCDEFGH'[k]:mode.includes('a')?'abcdefgh'[k]:String(k+1);return mode.replace(/[Aa1]/,L);};
+async function imgPara(c,maxPx,align){
+  const bl=await toBlob(c,'image/png'),dpi=c.dpi||200,w=Math.min(maxPx,c.width*96/dpi),h=c.height*w/c.width;
+  return new docx.Paragraph({alignment:align||docx.AlignmentType.CENTER,spacing:{before:40,after:60},keepNext:true,children:[new docx.ImageRun({data:new Uint8Array(await bl.arrayBuffer()),transformation:{width:Math.round(w),height:Math.round(h)},type:'png'})]});
+}
+function tableEl(p,width,indent,sz){
+  const D=docx,n=Math.max(...p.rows.map(r=>r.length));
+  /* column widths follow the longest word / text in each column */
+  const need=Array.from({length:n},(_,ci)=>{const tx=p.rows.map(r=>plain(r[ci]||''));return Math.max(3,...tx.map(t=>Math.max(...t.split(' ').map(w=>w.length),Math.sqrt(t.length)*2.2)))+1.5;});
+  const tot=need.reduce((a,b)=>a+b,0),cws=need.map(x=>Math.floor(width*x/tot));
+  return new D.Table({width:{size:width,type:D.WidthType.DXA},indent:{size:indent,type:D.WidthType.DXA},columnWidths:cws,
+    rows:p.rows.map((r,ri)=>new D.TableRow({children:Array.from({length:n},(_,ci)=>new D.TableCell({width:{size:cws[ci],type:D.WidthType.DXA},
+      shading:ri===0&&p.header?{type:D.ShadingType.CLEAR,color:'auto',fill:'E7E6E6'}:undefined,margins:{left:60,right:60,top:20,bottom:20},
+      children:[new D.Paragraph({children:runs(r[ci]||'',ri===0&&p.header?{bold:true,size:sz}:{size:sz})})]}))}))});
+}
+$('exp').onclick=async()=>{
+  if(typeof docx==='undefined')return st('Word library failed to load — check your internet connection.');
+  saveSettings();
+  try{
+    st('Building Word file…');
+    const D=docx,P=(ch,o={})=>new D.Paragraph({children:ch,...o}),cols=+$('cols').value,sz=Math.round((+$('fsz').value||10)*2),font=$('font').value;
+    const pageW=11906,mar=720,space=360,colW=cols===2?Math.floor((pageW-2*mar-space)/2):pageW-2*mar,IND=Math.round(sz*21),maxPx=Math.floor(colW/15)-4;
+    const ren=$('ren').checked,lblMode=$('lbl').value,am=$('ansMode').value,lay=$('optLay').value,keep=$('keepTxt').checked;
+    const chW=sz*5.6; /* rough average character width in twips */
+    const ch=[];let qn=0;const key=[];
+    for(const it of ITEMS){
+      if(it.kind==='h'){if(keep)ch.push(P(runs(it.html,{bold:true,size:it.level===1?sz+4:sz+2}),{keepNext:true,spacing:{before:160,after:80}}));continue;}
+      if(it.kind==='t'){if(keep)ch.push(P(runs(it.html),{spacing:{after:80},alignment:D.AlignmentType.JUSTIFIED}));continue;}
+      if(it.kind==='f'){if(it.use!==false&&it.c){ch.push(await imgPara(it.c,maxPx));if(plain(it.caption))ch.push(P(runs(it.caption,{size:sz-2}),{alignment:D.AlignmentType.CENTER}));}continue;}
+      if(it.kind==='tb'){ch.push(tableEl(it,colW,0,sz-1));ch.push(P([]));continue;}
+      const q=it;qn++;const n=ren?qn:q.num;
+      const no=new D.TextRun({text:n+'.',bold:true}),tab=new D.TextRun({text:'\t'});
+      const hang={indent:{left:IND,hanging:IND},tabStops:[{type:D.TabStopType.LEFT,position:IND}],keepNext:true,keepLines:true,spacing:{before:100,after:20}};
+      const ans=am==='none'?null:q.ans;if(q.ans!=null&&(am==='both'||am==='key'))key.push([n,dispLabel(q.opts[q.ans]?.label,q.ans,lblMode)]);
+      if(q.mode==='img'&&(await qImg(q))){if(ren&&String(n)!==String(q.num))ch.push(P([no],{keepNext:true}));ch.push(await imgPara(q.img,maxPx,D.AlignmentType.LEFT));ch.push(P([],{spacing:{after:60}}));continue;}
+      let first=true;
+      const tagRuns=q.tag?[new D.TextRun({text:'  ['+q.tag+']',italics:true,size:sz-3})]:[];
+      const ps=q.parts.filter(p=>p.type!=='fig'||(p.use&&p.c));
+      if(!ps.length||ps[0].type!=='p'){ch.push(P([no,tab,...tagRuns],hang));first=false;}
+      for(const p of ps){
+        if(p.type==='p'){
+          /* each printed line break becomes its own paragraph so justified text is not stretched */
+          const segs=splitBr(p.html).filter((x,k,a)=>plain(x)||a.length===1);
+          segs.forEach((h,k)=>{const r=runs(h),last=k===segs.length-1;
+            if(first){ch.push(P([no,tab,...r,...(last?tagRuns:[])],{...hang,alignment:D.AlignmentType.JUSTIFIED}));first=false;}
+            else ch.push(P([...r,...(last&&p===ps[0]?tagRuns:[])],{indent:{left:IND},keepNext:true,keepLines:true,spacing:{after:20},alignment:D.AlignmentType.JUSTIFIED}));});
+          if(p===ps[0])tagRuns.length=0;}
+        else if(p.type==='tbl'){ch.push(tableEl(p,colW-IND,IND,sz-1));ch.push(P([],{spacing:{after:0},keepNext:true}));}
+        else if(p.type==='fig')ch.push(await imgPara(p.c,maxPx-IND/15));
+      }
+      /* option grid (match-the-column codes) -> small table: header i ii iii iv, one row per option */
+      if(q.grid&&q.opts.length){
+        const head=q.grid.head&&q.grid.head.length?q.grid.head:null,cells=q.opts.map(o=>plain(o.html).split(/\s+/).filter(Boolean)),n=Math.max(head?head.length:0,...cells.map(c=>c.length));
+        const cw=Math.min(700,Math.floor((colW-IND)/(n+1))),bd={style:D.BorderStyle.NONE,size:0,color:'FFFFFF'},nob={top:bd,bottom:bd,left:bd,right:bd,insideHorizontal:bd,insideVertical:bd};
+        const cell=(t,b)=>new D.TableCell({width:{size:cw,type:D.WidthType.DXA},borders:{top:bd,bottom:bd,left:bd,right:bd},children:[new D.Paragraph({alignment:D.AlignmentType.CENTER,children:[new D.TextRun({text:t,bold:!!b})]})]});
+        const rows=[];if(head)rows.push(new D.TableRow({children:[cell(''),...Array.from({length:n},(_,k)=>cell(head[k]||'',true))]}));
+        q.opts.forEach((o,k)=>{const isA=ans===k&&(am==='both'||am==='bold');rows.push(new D.TableRow({children:[cell(dispLabel(o.label,k,lblMode),isA),...Array.from({length:n},(_,m)=>cell(cells[k][m]||'',isA))]}));});
+        ch.push(new D.Table({width:{size:cw*(n+1),type:D.WidthType.DXA},indent:{size:IND,type:D.WidthType.DXA},columnWidths:Array(n+1).fill(cw),borders:nob,rows}));
+        ch.push(P([],{spacing:{after:40}}));continue;
+      }
+      /* options: as many per line as fit (or as printed) */
+      const O=q.opts.filter(o=>plain(o.html)||o.label);
+      const len=O.map((o,k)=>dispLabel(o.label,k,lblMode).length+1+plain(o.html).length);
+      const span=colW-IND,fits=k=>len.every(L=>L*chW<span/k-150);
+      let per=lay==='1'?1:lay==='2'?2:(q.perRow||0);
+      if(lay==='auto'){if(!per)per=fits(4)?4:fits(2)?2:1;if(per>=4&&!fits(4))per=2;if(per>=2&&!fits(2))per=1;if(per===3)per=fits(4)?4:2;}
+      if(per===2&&!fits(2))per=1;
+      const LW=Math.round(chW*(Math.max(...O.map((o,k)=>dispLabel(o.label,k,lblMode).length),3)+1.3));
+      const stops=per===1?[{type:D.TabStopType.LEFT,position:IND+LW}]:Array.from({length:per-1},(_,k)=>({type:D.TabStopType.LEFT,position:IND+Math.round(span*(k+1)/per)}));
+      for(let k=0;k<O.length;k+=per){
+        const row=[];
+        for(let m=k;m<Math.min(O.length,k+per);m++){
+          const isA=ans===m&&(am==='both'||am==='bold');
+          if(m>k)row.push(new D.TextRun({text:'\t'}));
+          row.push(new D.TextRun({text:dispLabel(O[m].label,m,lblMode)+(per===1?'\t':' '),bold:isA}));
+          row.push(...runs(O[m].html,isA?{bold:true}:{}));
+        }
+        ch.push(P(row,{indent:per===1?{left:IND+LW,hanging:LW}:{left:IND},tabStops:stops,keepNext:k+per<O.length,keepLines:true,spacing:{after:10}}));
+      }
+    }
+    if(key.length&&(am==='both'||am==='key')){
+      ch.push(new D.Paragraph({children:[new D.TextRun({text:'Answer Key',bold:true,size:sz+4})],pageBreakBefore:true,spacing:{after:120}}));
+      const per=cols===2?3:5,w=Math.floor(colW/per);
+      for(let k=0;k<key.length;k+=per)ch.push(P(key.slice(k,k+per).flatMap((x,m)=>[...(m?[new D.TextRun('\t')]:[]),new D.TextRun({text:x[0]+'. ',bold:true}),new D.TextRun(x[1])]),{tabStops:Array.from({length:per-1},(_,m)=>({type:D.TabStopType.LEFT,position:w*(m+1)})),spacing:{after:30}}));
+    }
+    const doc=new D.Document({styles:{default:{document:{run:{font,size:sz}}}},
+      sections:[{properties:{page:{size:{width:pageW,height:16838},margin:{top:mar,bottom:mar,left:mar,right:mar}},column:cols===2?{count:2,space,separate:$('sep').checked,equalWidth:true}:undefined},children:ch}]});
+    const blob=await D.Packer.toBlob(doc),a=document.createElement('a'),nm=($('f').files[0]?.name||'mcqs').replace(/\.[^.]+$/,'');
+    a.href=URL.createObjectURL(blob);a.download=nm+'_word.docx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);
+    st(`Word file ready: ${qn} questions.`);
+  }catch(e){st('Error building Word file: '+e.message);console.error(e);}
+};
+loadSettings();
+</script>
+</body></html>
